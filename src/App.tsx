@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './contexts/AuthContext'
 import LayoutWrapper from './components/LayoutWrapper'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -18,28 +18,30 @@ import { Toaster } from '@/components/ui/sonner'
 
 export default function App() {
   return (
-    <AuthProvider>
-      <Routes>
-        <Route path="/login" element={<Login />} />
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<Login />} />
 
-        <Route element={<ProtectedRoute />}>
-          <Route element={<LayoutWrapper />}>
-            <Route path="/" element={<Index />} />
-            <Route path="/importar" element={<Importar />} />
-            <Route path="/campanhas" element={<Campanhas />} />
-            <Route path="/metas" element={<Metas />} />
-            <Route path="/projecoes" element={<Projecoes />} />
-            <Route path="/analise-semanal" element={<AnaliseSemanal />} />
-            <Route path="/diagnosticos" element={<Diagnosticos />} />
-            <Route path="/testes" element={<Testes />} />
-            <Route path="/benchmarks" element={<Benchmarks />} />
-            <Route path="/desenvolvimento" element={<DesenvGabi />} />
+          <Route element={<ProtectedRoute />}>
+            <Route element={<LayoutWrapper />}>
+              <Route path="/" element={<Index />} />
+              <Route path="/importar" element={<Importar />} />
+              <Route path="/campanhas" element={<Campanhas />} />
+              <Route path="/metas" element={<Metas />} />
+              <Route path="/projecoes" element={<Projecoes />} />
+              <Route path="/analise-semanal" element={<AnaliseSemanal />} />
+              <Route path="/diagnosticos" element={<Diagnosticos />} />
+              <Route path="/testes" element={<Testes />} />
+              <Route path="/benchmarks" element={<Benchmarks />} />
+              <Route path="/desenvolvimento" element={<DesenvGabi />} />
+            </Route>
           </Route>
-        </Route>
 
-        <Route path="*" element={<NotFound />} />
-      </Routes>
-      <Toaster position="top-right" richColors />
-    </AuthProvider>
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+        <Toaster position="top-right" richColors />
+      </AuthProvider>
+    </BrowserRouter>
   )
 }
