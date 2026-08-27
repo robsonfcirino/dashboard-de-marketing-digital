@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   Upload,
   Megaphone,
+  Target,
   TrendingUp,
   LogOut,
   Menu,
@@ -40,6 +41,7 @@ export default function Layout({ periodDays = 30, onPeriodChange }: LayoutProps)
     { to: '/', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/importar', label: 'Importar Dados', icon: Upload },
     { to: '/campanhas', label: 'Campanhas', icon: Megaphone },
+    { to: '/metas', label: 'Metas', icon: Target },
     { to: '/projecoes', label: 'Projeções', icon: TrendingUp },
   ]
 
@@ -64,7 +66,14 @@ export default function Layout({ periodDays = 30, onPeriodChange }: LayoutProps)
       case '/campanhas':
         return {
           title: 'Campanhas',
-          subtitle: 'Todas as suas campanhas Meta e Google',
+          subtitle: 'Todas as suas campanhas Meta e Google com segmentações regionais',
+          showPeriodSelector: false,
+          showImportButton: true,
+        }
+      case '/metas':
+        return {
+          title: 'Metas & Objetivos',
+          subtitle: 'Metas de performance por objetivo e tipo de campanha (Angelus)',
           showPeriodSelector: false,
           showImportButton: true,
         }

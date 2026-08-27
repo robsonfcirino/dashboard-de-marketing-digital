@@ -1,40 +1,88 @@
-import type { PlatformType, ParsedMetricRow, ExcelColumnMapping, ParseResult } from '@/types'
-import { normalizeHeader, HEADER_SYNONYMS, parseDateToISO, parseNumberCell } from './formatters'
+import type { PlatformType, ParsedMetricRow, ExcelColumnMapping } from '@/types'
+import {
+  normalizeHeader,
+  HEADER_SYNONYMS,
+  CALCULATED_COLUMNS_TO_IGNORE,
+  parseDateToISO,
+  parseNumberCell,
+} from './formatters'
 
-// Detect platform from headers
+// Detect platform from headers and check if Angelus template structure is present
 export function detectPlatformFromHeaders(headers: string[]): {
   platform: PlatformType
   confidence: 'high' | 'medium' | 'low'
+  isAngelusModel: boolean
 } {
   const normHeaders = headers.map(normalizeHeader)
 
-  // Meta Ads signatures: contains "alcance" / "reach" or "reporting starts" or "nome do conjunto"
+  // Explicit Angelus signatures
+  const hasMetaAngelus = normHeaders.some((h) =>
+    [
+      'objetivo da campanha',
+      'conjunto de anuncios',
+      'conversas iniciadas',
+      'cliques no link',
+    ].includes(h),
+  )
+  const hasGoogleAngelus = normHeaders.some((h) =>
+    [
+      'tipo de campanha google ads',
+      'observacao / conversao',
+      'interacoes',
+      'conversoes / leads',
+    ].includes(h),
+  )
+
+  const isAngelusModel =
+    hasMetaAngelus ||
+    hasGoogleAngelus ||
+    normHeaders.includes('estado') ||
+    normHeaders.includes('visualizacoes da pagina de destino')
+
+  if (hasMetaAngelus) {
+    return { platform: 'meta', confidence: 'high', isAngelusModel: true }
+  }
+
+  if (hasGoogleAngelus) {
+    return { platform: 'google', confidence: 'high', isAngelusModel: true }
+  }
+
+  // Meta Ads standard signatures: contains "alcance" / "reach" or "inicio do relatorio" or "nome do conjunto"
   const hasReach = normHeaders.some((h) =>
     HEADER_SYNONYMS.reach.some((syn) => h.includes(syn) || syn.includes(h)),
   )
   const hasMetaKeywords = normHeaders.some((h) =>
-    ['inicio do relatorio', 'reporting starts', 'nome do anuncio', 'nome do conjunto'].some((kw) =>
-      h.includes(kw),
-    ),
+    [
+      'inicio do relatorio',
+      'reporting starts',
+      'nome do anuncio',
+      'nome do conjunto',
+      'adset',
+    ].some((kw) => h.includes(kw)),
   )
 
-  // Google Ads signatures: "custo" / "cost" without reach, or "campaign" + "day" / "dia" without reach
+  // Google Ads standard signatures
   const hasGoogleKeywords = normHeaders.some((h) =>
-    ['campanha', 'campaign', 'grupo de anuncios', 'ad group', 'status de veiculacao'].some((kw) =>
-      h.includes(kw),
-    ),
+    [
+      'campanha',
+      'campaign',
+      'grupo de anuncios',
+      'ad group',
+      'status de veiculacao',
+      'tipo de campanha',
+    ].some((kw) => h.includes(kw)),
   )
 
   if (hasReach || hasMetaKeywords) {
-    return { platform: 'meta', confidence: 'high' }
+    return { platform: 'meta', confidence: 'high', isAngelusModel }
   }
 
   if (hasGoogleKeywords && !hasReach) {
-    return { platform: 'google', confidence: 'high' }
+    return { platform: 'google', confidence: 'high', isAngelusModel }
   }
 
-  // Fallback heuristic: if cost is present and reach is absent -> Google, otherwise Meta
-  return { platform: 'meta', confidence: 'low' }
+  // Fallback
+  return { platform: 'meta', confidence: 'low', isAngelusModel }
 }
 
 // Auto-match column headers to schema fields
@@ -43,6 +91,10 @@ export function autoMatchColumns(headers: string[]): ExcelColumnMapping {
     // 1. Exact match normalized
     for (const header of headers) {
       const norm = normalizeHeader(header)
+      // Check if it's a calculated formula column we should ignore
+      if (CALCULATED_COLUMNS_TO_IGNORE.includes(norm)) {
+        continue
+      }
       for (const syn of synonyms) {
         if (norm === normalizeHeader(syn)) return header
       }
@@ -50,6 +102,9 @@ export function autoMatchColumns(headers: string[]): ExcelColumnMapping {
     // 2. Partial match
     for (const header of headers) {
       const norm = normalizeHeader(header)
+      if (CALCULATED_COLUMNS_TO_IGNORE.includes(norm)) {
+        continue
+      }
       for (const syn of synonyms) {
         const normSyn = normalizeHeader(syn)
         if (norm.includes(normSyn) || normSyn.includes(norm)) return header
@@ -60,12 +115,23 @@ export function autoMatchColumns(headers: string[]): ExcelColumnMapping {
 
   return {
     dateField: findMatch(HEADER_SYNONYMS.date),
+    dateEndField: findMatch(HEADER_SYNONYMS.dateEnd),
+    estadoField: findMatch(HEADER_SYNONYMS.estado),
     campaignField: findMatch(HEADER_SYNONYMS.campaign),
+    conjuntoAnunciosField: findMatch(HEADER_SYNONYMS.conjuntoAnuncios),
+    anuncioField: findMatch(HEADER_SYNONYMS.anuncio),
+    objetivoField: findMatch(HEADER_SYNONYMS.objetivo),
+    tipoCampanhaField: findMatch(HEADER_SYNONYMS.tipoCampanha),
+    statusCampanhaField: findMatch(HEADER_SYNONYMS.statusCampanha),
+    observacaoField: findMatch(HEADER_SYNONYMS.observacao),
     reachField: findMatch(HEADER_SYNONYMS.reach),
     impressionsField: findMatch(HEADER_SYNONYMS.impressions),
     clicksField: findMatch(HEADER_SYNONYMS.clicks),
     costField: findMatch(HEADER_SYNONYMS.cost),
     conversionsField: findMatch(HEADER_SYNONYMS.conversions),
+    visualizacoesLpField: findMatch(HEADER_SYNONYMS.visualizacoesLp),
+    conversasIniciadasField: findMatch(HEADER_SYNONYMS.conversasIniciadas),
+    interacoesField: findMatch(HEADER_SYNONYMS.interacoes),
   }
 }
 
@@ -80,6 +146,8 @@ export function processRawRows(
   uniqueCampaigns: string[]
   dateRange: { min: string; max: string }
   totalSpend: number
+  totalConversas: number
+  totalVisualizacoesLp: number
   errors: string[]
 } {
   const errors: string[] = []
@@ -87,16 +155,18 @@ export function processRawRows(
   let minDate = ''
   let maxDate = ''
   let totalSpend = 0
+  let totalConversas = 0
+  let totalVisualizacoesLp = 0
 
   if (!mapping.dateField) {
-    errors.push(
-      'Coluna de data obrigatória não encontrada. Exporte o relatório por dia (daily) no Meta Ads / Google Ads.',
-    )
+    errors.push('Coluna de data obrigatória não encontrada (ex: Data início, Data, Dia).')
     return {
       rows: [],
       uniqueCampaigns: [],
       dateRange: { min: '', max: '' },
       totalSpend: 0,
+      totalConversas: 0,
+      totalVisualizacoesLp: 0,
       errors,
     }
   }
@@ -108,6 +178,8 @@ export function processRawRows(
       uniqueCampaigns: [],
       dateRange: { min: '', max: '' },
       totalSpend: 0,
+      totalConversas: 0,
+      totalVisualizacoesLp: 0,
       errors,
     }
   }
@@ -128,34 +200,102 @@ export function processRawRows(
       return
     }
 
+    const dateEndIso =
+      mapping.dateEndField && row[mapping.dateEndField]
+        ? parseDateToISO(row[mapping.dateEndField]) || undefined
+        : undefined
+
     const campaignName = String(rawCampVal || 'Campanha Sem Nome').trim()
     if (
       !campaignName ||
       campaignName.toLowerCase() === 'total' ||
-      campaignName.toLowerCase() === 'totais'
+      campaignName.toLowerCase() === 'totais' ||
+      campaignName.toLowerCase() === 'total / combinado'
     ) {
       // Summary total line in some exports
       return
     }
 
-    const impressions = mapping.impressionsField
-      ? Math.max(0, Math.round(parseNumberCell(row[mapping.impressionsField])))
-      : 0
+    // Optional Angelus metadata
+    const estado =
+      mapping.estadoField && row[mapping.estadoField]
+        ? String(row[mapping.estadoField]).trim()
+        : undefined
+
+    const conjuntoAnuncios =
+      mapping.conjuntoAnunciosField && row[mapping.conjuntoAnunciosField]
+        ? String(row[mapping.conjuntoAnunciosField]).trim()
+        : undefined
+
+    const anuncio =
+      mapping.anuncioField && row[mapping.anuncioField]
+        ? String(row[mapping.anuncioField]).trim()
+        : undefined
+
+    const objetivo =
+      mapping.objetivoField && row[mapping.objetivoField]
+        ? String(row[mapping.objetivoField]).trim()
+        : undefined
+
+    const tipoCampanha =
+      mapping.tipoCampanhaField && row[mapping.tipoCampanhaField]
+        ? String(row[mapping.tipoCampanhaField]).trim()
+        : undefined
+
+    const statusCampanha =
+      mapping.statusCampanhaField && row[mapping.statusCampanhaField]
+        ? String(row[mapping.statusCampanhaField]).trim()
+        : undefined
+
+    const observacao =
+      mapping.observacaoField && row[mapping.observacaoField]
+        ? String(row[mapping.observacaoField]).trim()
+        : undefined
+
+    // Metrics
+    const impressions =
+      mapping.impressionsField && row[mapping.impressionsField] !== undefined
+        ? Math.max(0, Math.round(parseNumberCell(row[mapping.impressionsField])))
+        : 0
+
     const reach =
-      mapping.reachField && platform === 'meta'
+      mapping.reachField && platform === 'meta' && row[mapping.reachField] !== undefined
         ? Math.max(0, Math.round(parseNumberCell(row[mapping.reachField])))
         : 0
-    const clicks = mapping.clicksField
-      ? Math.max(0, Math.round(parseNumberCell(row[mapping.clicksField])))
-      : 0
-    const cost = mapping.costField
-      ? Math.max(0, Math.round(parseNumberCell(row[mapping.costField]) * 100) / 100)
-      : 0
-    const conversions = mapping.conversionsField
-      ? Math.max(0, Math.round(parseNumberCell(row[mapping.conversionsField])))
-      : 0
 
-    const key = `${campaignName.toLowerCase()}___${isoDate}`
+    const clicks =
+      mapping.clicksField && row[mapping.clicksField] !== undefined
+        ? Math.max(0, Math.round(parseNumberCell(row[mapping.clicksField])))
+        : 0
+
+    const cost =
+      mapping.costField && row[mapping.costField] !== undefined
+        ? Math.max(0, Math.round(parseNumberCell(row[mapping.costField]) * 100) / 100)
+        : 0
+
+    const conversions =
+      mapping.conversionsField && row[mapping.conversionsField] !== undefined
+        ? Math.max(0, Math.round(parseNumberCell(row[mapping.conversionsField])))
+        : 0
+
+    const visualizacoesLp =
+      mapping.visualizacoesLpField && row[mapping.visualizacoesLpField] !== undefined
+        ? Math.max(0, Math.round(parseNumberCell(row[mapping.visualizacoesLpField])))
+        : 0
+
+    const conversasIniciadas =
+      mapping.conversasIniciadasField && row[mapping.conversasIniciadasField] !== undefined
+        ? Math.max(0, Math.round(parseNumberCell(row[mapping.conversasIniciadasField])))
+        : 0
+
+    const interacoes =
+      mapping.interacoesField && row[mapping.interacoesField] !== undefined
+        ? Math.max(0, Math.round(parseNumberCell(row[mapping.interacoesField])))
+        : 0
+
+    // Distinguish row by campaign name and date (or ad if Meta ads granular row)
+    const subKey = anuncio ? `_${anuncio}` : ''
+    const key = `${campaignName.toLowerCase()}${subKey}___${isoDate}`
 
     if (aggregatedMap.has(key)) {
       const existing = aggregatedMap.get(key)!
@@ -164,16 +304,30 @@ export function processRawRows(
       existing.clicks += clicks
       existing.cost = Math.round((existing.cost + cost) * 100) / 100
       existing.conversions += conversions
+      existing.visualizacoesLp = (existing.visualizacoesLp || 0) + visualizacoesLp
+      existing.conversasIniciadas = (existing.conversasIniciadas || 0) + conversasIniciadas
+      existing.interacoes = (existing.interacoes || 0) + interacoes
     } else {
       aggregatedMap.set(key, {
         date: isoDate,
+        dateEnd: dateEndIso,
         campaignName,
         platform,
+        estado,
+        conjuntoAnuncios,
+        anuncio,
+        objetivo,
+        tipoCampanha,
+        statusCampanha,
+        observacao,
         impressions,
         reach,
         clicks,
         cost,
         conversions,
+        visualizacoesLp,
+        conversasIniciadas,
+        interacoes,
         rawRowIndex: rowNumber,
       })
     }
@@ -182,6 +336,8 @@ export function processRawRows(
     if (!minDate || isoDate < minDate) minDate = isoDate
     if (!maxDate || isoDate > maxDate) maxDate = isoDate
     totalSpend += cost
+    totalConversas += conversasIniciadas
+    totalVisualizacoesLp += visualizacoesLp
   })
 
   const rows = Array.from(aggregatedMap.values()).sort((a, b) => a.date.localeCompare(b.date))
@@ -192,6 +348,8 @@ export function processRawRows(
     uniqueCampaigns,
     dateRange: { min: minDate, max: maxDate },
     totalSpend: Math.round(totalSpend * 100) / 100,
+    totalConversas,
+    totalVisualizacoesLp,
     errors,
   }
 }

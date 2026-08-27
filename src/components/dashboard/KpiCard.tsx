@@ -13,12 +13,14 @@ import { Card, CardContent } from '@/components/ui/card'
 import { ResponsiveContainer, AreaChart, Area } from 'recharts'
 import { formatCurrencyBRL, formatCompactNumber, formatNumberBR } from '@/lib/excel/formatters'
 
+import { MessageSquare, Globe } from 'lucide-react'
+
 interface KpiCardProps {
   title: string
   value: number
   previousValue: number
   type: 'currency' | 'compact' | 'number' | 'cpc'
-  icon: 'cost' | 'reach' | 'clicks' | 'cpc'
+  icon: 'cost' | 'reach' | 'clicks' | 'cpc' | 'conversas' | 'lpv'
   sparklineData: Array<{ val: number }>
   color: string
 }
@@ -79,6 +81,10 @@ export function KpiCard({
         return <MousePointerClick className="h-5 w-5 text-amber-600" />
       case 'cpc':
         return <Target className="h-5 w-5 text-emerald-600" />
+      case 'conversas':
+        return <MessageSquare className="h-5 w-5 text-emerald-600" />
+      case 'lpv':
+        return <Globe className="h-5 w-5 text-violet-600" />
     }
   }
 

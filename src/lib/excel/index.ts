@@ -1,5 +1,5 @@
 /* Lightweight and robust XLSX / XLS parser using SheetJS via standalone script / module */
-import type { PlatformType, ParseResult, ExcelColumnMapping } from '@/types'
+import type { PlatformType, ParseResult } from '@/types'
 import { autoMatchColumns, detectPlatformFromHeaders, processRawRows } from './parser'
 
 declare global {
@@ -15,7 +15,7 @@ declare global {
       utils: {
         sheet_to_json: (
           worksheet: unknown,
-          opts?: { header?: number | string[]; raw?: boolean; defval?: unknown },
+          opts?: { header?: number | string[]; raw?: boolean; defval?: unknown; range?: number },
         ) => unknown[]
       }
     }
@@ -62,24 +62,81 @@ export async function parseExcelFile(
     throw new Error('O arquivo Excel está vazio ou corrompido.')
   }
 
-  // Read the first worksheet
-  const firstSheetName = workbook.SheetNames[0]
-  const worksheet = workbook.Sheets[firstSheetName]
+  // Pick the best sheet:
+  // 1. If forcedPlatform is 'meta', prefer sheet with 'META' in name
+  // 2. If forcedPlatform is 'google', prefer sheet with 'GOOGLE' in name
+  // 3. Otherwise, pick sheet with 'META_ADS', 'GOOGLE_ADS' or first sheet that isn't 'LEIA-ME' / 'CONFIG' / 'METAS_OBJETIVOS'
+  let targetSheetName = workbook.SheetNames[0]
+  const sheetNames = workbook.SheetNames
 
-  // Extract raw rows as objects with header keys
-  const rawRows = window.XLSX.utils.sheet_to_json(worksheet, { defval: '' }) as Array<
+  const metaSheet = sheetNames.find(
+    (n) => n.toUpperCase().includes('META_ADS') || n.toUpperCase() === 'META',
+  )
+  const googleSheet = sheetNames.find(
+    (n) => n.toUpperCase().includes('GOOGLE_ADS') || n.toUpperCase() === 'GOOGLE',
+  )
+
+  if (forcedPlatform === 'meta' && metaSheet) {
+    targetSheetName = metaSheet
+  } else if (forcedPlatform === 'google' && googleSheet) {
+    targetSheetName = googleSheet
+  } else if (metaSheet) {
+    targetSheetName = metaSheet
+  } else if (googleSheet) {
+    targetSheetName = googleSheet
+  } else {
+    // Find first non-informational sheet
+    const validDataSheet = sheetNames.find(
+      (n) =>
+        !n.toUpperCase().includes('LEIA') &&
+        !n.toUpperCase().includes('CONFIG') &&
+        !n.toUpperCase().includes('METAS_OBJETIVOS'),
+    )
+    if (validDataSheet) targetSheetName = validDataSheet
+  }
+
+  const worksheet = workbook.Sheets[targetSheetName]
+
+  // Some Excel templates (like Angelus) have title banner on row 1, and real column headers on row 2.
+  // We try standard sheet_to_json, and if headers look like title sentences (e.g. "Base de dados — Meta Ads"),
+  // we check row 2.
+  let rawRows = window.XLSX.utils.sheet_to_json(worksheet, { defval: '' }) as Array<
     Record<string, unknown>
   >
 
   if (!rawRows || rawRows.length === 0) {
-    throw new Error('Nenhuma linha de dados encontrada na primeira aba da planilha.')
+    throw new Error(`Nenhuma linha de dados encontrada na aba "${targetSheetName}".`)
   }
 
-  // Get raw headers
-  const rawHeaders = Object.keys(rawRows[0] || {})
+  let rawHeaders = Object.keys(rawRows[0] || {})
 
-  if (rawHeaders.length === 0) {
-    throw new Error('Não foi possível identificar o cabeçalho das colunas.')
+  // Check if header is actually a single-cell title (Angelus pattern: "Base de dados — Meta Ads" or "column_2")
+  const hasGenericBanner = rawHeaders.some(
+    (h) =>
+      h.toLowerCase().includes('base de dados') ||
+      h.toLowerCase().includes('planilha de performance') ||
+      h.startsWith('column_'),
+  )
+
+  if (hasGenericBanner) {
+    // Re-parse skipping header row (range: 1)
+    const rowsWithOffset = window.XLSX.utils.sheet_to_json(worksheet, {
+      defval: '',
+      range: 1,
+    }) as Array<Record<string, unknown>>
+
+    if (rowsWithOffset && rowsWithOffset.length > 0) {
+      const candidateHeaders = Object.keys(rowsWithOffset[0] || {})
+      const isValidRealHeader = candidateHeaders.some((h) =>
+        ['data inicio', 'data início', 'campanha', 'estado', 'custo', 'valor gasto'].some((kw) =>
+          h.toLowerCase().includes(kw),
+        ),
+      )
+      if (isValidRealHeader) {
+        rawRows = rowsWithOffset
+        rawHeaders = candidateHeaders
+      }
+    }
   }
 
   // Detect platform
@@ -97,6 +154,8 @@ export async function parseExcelFile(
     platform: finalPlatform,
     detectedPlatform: detection.platform,
     confidence: detection.confidence,
+    isAngelusModel: detection.isAngelusModel,
+    sheetName: targetSheetName,
     rows: processed.rows,
     rawHeaders,
     rawRows,
@@ -104,6 +163,8 @@ export async function parseExcelFile(
     uniqueCampaigns: processed.uniqueCampaigns,
     dateRange: processed.dateRange,
     totalSpend: processed.totalSpend,
+    totalConversas: processed.totalConversas,
+    totalVisualizacoesLp: processed.totalVisualizacoesLp,
     errors: processed.errors,
   }
 }

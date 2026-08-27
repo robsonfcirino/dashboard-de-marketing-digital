@@ -3,6 +3,7 @@ import type {
   CampaignRecord,
   DailyMetricRecord,
   ImportRecord,
+  MetaRecord,
   PlatformType,
   ParsedMetricRow,
 } from '@/types'
@@ -36,6 +37,14 @@ export const campaignsService = {
   ): Promise<CampaignRecord> {
     return await pb.collection('campaigns').update<CampaignRecord>(id, { status })
   },
+
+  async create(data: Partial<CampaignRecord>): Promise<CampaignRecord> {
+    return await pb.collection('campaigns').create<CampaignRecord>(data)
+  },
+
+  async update(id: string, data: Partial<CampaignRecord>): Promise<CampaignRecord> {
+    return await pb.collection('campaigns').update<CampaignRecord>(id, data)
+  },
 }
 
 export const metricsService = {
@@ -55,6 +64,33 @@ export const metricsService = {
       sort: '-date',
       expand: 'campaign',
     })
+  },
+}
+
+export const metasService = {
+  async getAll(): Promise<MetaRecord[]> {
+    return await pb.collection('metas').getFullList<MetaRecord>({
+      sort: 'plataforma,objetivo_tipo',
+    })
+  },
+
+  async getByPlatform(platform: PlatformType): Promise<MetaRecord[]> {
+    return await pb.collection('metas').getFullList<MetaRecord>({
+      filter: `plataforma = '${platform}'`,
+      sort: 'objetivo_tipo',
+    })
+  },
+
+  async create(data: Omit<MetaRecord, 'id' | 'created' | 'updated'>): Promise<MetaRecord> {
+    return await pb.collection('metas').create<MetaRecord>(data)
+  },
+
+  async update(id: string, data: Partial<MetaRecord>): Promise<MetaRecord> {
+    return await pb.collection('metas').update<MetaRecord>(id, data)
+  },
+
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('metas').delete(id)
   },
 }
 
@@ -89,14 +125,51 @@ export const importsService = {
       campaignMap.set(key, camp)
     })
 
-    // 2. Identify unique campaigns in the batch and upsert missing ones
-    const batchUniqueCampaigns = Array.from(new Set(rows.map((r) => r.campaignName.trim())))
+    // 2. Identify unique campaigns in the batch and upsert with Angelus fields
+    const batchUniqueCampaignsMap = new Map<string, ParsedMetricRow>()
+    rows.forEach((r) => {
+      const key = `${platform}___${r.campaignName.trim().toLowerCase()}`
+      if (!batchUniqueCampaignsMap.has(key)) {
+        batchUniqueCampaignsMap.set(key, r)
+      }
+    })
 
-    for (let i = 0; i < batchUniqueCampaigns.length; i++) {
-      const campName = batchUniqueCampaigns[i]
-      const key = `${platform}___${campName.toLowerCase()}`
+    const uniqueKeys = Array.from(batchUniqueCampaignsMap.keys())
+
+    for (let i = 0; i < uniqueKeys.length; i++) {
+      const key = uniqueKeys[i]
+      const sampleRow = batchUniqueCampaignsMap.get(key)!
+      const campName = sampleRow.campaignName.trim()
 
       if (campaignMap.has(key)) {
+        const existing = campaignMap.get(key)!
+        // Update campaign with latest Angelus metadata if available
+        const updates: Partial<CampaignRecord> = {}
+        if (sampleRow.estado && !existing.estado) updates.estado = sampleRow.estado
+        if (sampleRow.conjuntoAnuncios && !existing.conjunto_anuncios)
+          updates.conjunto_anuncios = sampleRow.conjuntoAnuncios
+        if (sampleRow.anuncio && !existing.anuncio) updates.anuncio = sampleRow.anuncio
+        if (
+          sampleRow.objetivo &&
+          (!existing.objective || existing.objective === 'Importado via Planilha')
+        )
+          updates.objective = sampleRow.objetivo
+        if (sampleRow.tipoCampanha && !existing.tipo_campanha)
+          updates.tipo_campanha = sampleRow.tipoCampanha
+        if (sampleRow.statusCampanha && !existing.status_campanha)
+          updates.status_campanha = sampleRow.statusCampanha
+        if (sampleRow.observacao && !existing.observacao) updates.observacao = sampleRow.observacao
+
+        if (Object.keys(updates).length > 0) {
+          try {
+            const updatedCamp = await pb
+              .collection('campaigns')
+              .update<CampaignRecord>(existing.id, updates)
+            campaignMap.set(key, updatedCamp)
+          } catch {
+            /* intentionally ignored */
+          }
+        }
         campaignsExisting++
       } else {
         try {
@@ -104,8 +177,15 @@ export const importsService = {
             name: campName,
             platform,
             status: 'ativa',
-            objective: 'Importado via Planilha',
-            start_date: rows[0]?.date ? `${rows[0].date} 00:00:00.000Z` : undefined,
+            objective: sampleRow.objetivo || (platform === 'meta' ? 'Alcance' : 'Pesquisa'),
+            estado: sampleRow.estado,
+            conjunto_anuncios: sampleRow.conjuntoAnuncios,
+            anuncio: sampleRow.anuncio,
+            tipo_campanha: sampleRow.tipoCampanha,
+            status_campanha: sampleRow.statusCampanha,
+            observacao: sampleRow.observacao,
+            start_date: sampleRow.date ? `${sampleRow.date} 00:00:00.000Z` : undefined,
+            end_date: sampleRow.dateEnd ? `${sampleRow.dateEnd} 00:00:00.000Z` : undefined,
           })
           campaignMap.set(key, newCamp)
           campaignsCreated++
@@ -118,7 +198,7 @@ export const importsService = {
 
     onProgress?.('Inserindo métricas diárias…', 45)
 
-    // 3. Insert daily metrics
+    // 3. Insert daily metrics with Angelus fields
     const totalRows = rows.length
     for (let i = 0; i < totalRows; i++) {
       const r = rows[i]
@@ -132,6 +212,12 @@ export const importsService = {
 
       const dateStr = `${r.date} 00:00:00.000Z`
 
+      // Calculate frequency if reach is available and > 0
+      const calculatedFreq =
+        r.reach > 0 && r.impressions > 0
+          ? Math.round((r.impressions / r.reach) * 100) / 100
+          : undefined
+
       try {
         await pb.collection('daily_metrics').create({
           campaign: camp.id,
@@ -142,19 +228,48 @@ export const importsService = {
           clicks: r.clicks,
           cost: r.cost,
           conversions: r.conversions,
+          visualizacoes_lp: r.visualizacoesLp ?? 0,
+          conversas_iniciadas: r.conversasIniciadas ?? 0,
+          interacoes: r.interacoes ?? 0,
+          frequencia: calculatedFreq,
         })
         metricsInserted++
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err)
-        // PocketBase returns unique constraint failure if record already exists
+        // Check if it's a duplicate by unique index or already exists
         if (
           msg.toLowerCase().includes('unique') ||
           msg.toLowerCase().includes('já existe') ||
           msg.toLowerCase().includes('idx_daily_metrics')
         ) {
+          // Attempt update if metric already exists for this campaign and date
+          try {
+            const existingRecords = await pb
+              .collection('daily_metrics')
+              .getList<DailyMetricRecord>(1, 1, {
+                filter: `campaign = '${camp.id}' && date >= '${r.date} 00:00:00.000Z' && date <= '${r.date} 23:59:59.999Z'`,
+              })
+            if (existingRecords.items.length > 0) {
+              const existingId = existingRecords.items[0].id
+              await pb.collection('daily_metrics').update(existingId, {
+                impressions: r.impressions,
+                reach: r.reach,
+                clicks: r.clicks,
+                cost: r.cost,
+                conversions: r.conversions,
+                visualizacoes_lp: r.visualizacoesLp ?? 0,
+                conversas_iniciadas: r.conversasIniciadas ?? 0,
+                interacoes: r.interacoes ?? 0,
+                frequencia: calculatedFreq,
+              })
+              metricsInserted++
+              continue
+            }
+          } catch {
+            /* intentionally ignored */
+          }
           metricsSkipped++
         } else {
-          // Check if it's a duplicate by checking existing record
           metricsSkipped++
         }
       }

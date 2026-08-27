@@ -19,6 +19,10 @@ import {
   Info,
   HelpCircle,
   AlertCircle,
+  CheckCircle,
+  MessageSquare,
+  Globe,
+  Award,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -64,14 +68,6 @@ export default function Importar() {
   const [importPhaseText, setImportPhaseText] = useState('')
   const [importResult, setImportResult] = useState<ImportExecutionResult | null>(null)
 
-  // Helper for sample XLSX download/generation
-  const handleDownloadTemplate = (type: 'meta' | 'google') => {
-    // Generate a simple CSV / text format converted by client if needed or inform user
-    toast.info(
-      `Você pode exportar diretamente do painel do ${type === 'meta' ? 'Meta Ads Manager' : 'Google Ads'} no formato .xlsx por dia.`,
-    )
-  }
-
   const handleFile = async (selectedFile: File) => {
     setFileError(null)
 
@@ -81,9 +77,9 @@ export default function Importar() {
       return
     }
 
-    // Validate size (max 10MB)
-    if (selectedFile.size > 10 * 1024 * 1024) {
-      setFileError('O arquivo excede o limite máximo permitido de 10MB.')
+    // Validate size (max 15MB)
+    if (selectedFile.size > 15 * 1024 * 1024) {
+      setFileError('O arquivo excede o limite máximo permitido de 15MB.')
       return
     }
 
@@ -98,7 +94,10 @@ export default function Importar() {
       if (result.errors.length > 0 && result.rows.length === 0) {
         setFileError(result.errors.join('\n'))
       } else {
-        toast.success(`Planilha processada com sucesso: ${result.rows.length} linhas detectadas.`)
+        const msgModel = result.isAngelusModel ? ' (Modelo Angelus detectado automaticamente)' : ''
+        toast.success(
+          `Planilha processada com sucesso: ${result.rows.length} registros diários${msgModel}.`,
+        )
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Falha ao ler planilha Excel.'
@@ -152,6 +151,8 @@ export default function Importar() {
       uniqueCampaigns: reprocessed.uniqueCampaigns,
       dateRange: reprocessed.dateRange,
       totalSpend: reprocessed.totalSpend,
+      totalConversas: reprocessed.totalConversas,
+      totalVisualizacoesLp: reprocessed.totalVisualizacoesLp,
       errors: reprocessed.errors,
     })
   }
@@ -171,6 +172,8 @@ export default function Importar() {
       uniqueCampaigns: reprocessed.uniqueCampaigns,
       dateRange: reprocessed.dateRange,
       totalSpend: reprocessed.totalSpend,
+      totalConversas: reprocessed.totalConversas,
+      totalVisualizacoesLp: reprocessed.totalVisualizacoesLp,
       errors: reprocessed.errors,
     })
   }
@@ -322,7 +325,7 @@ export default function Importar() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold">Detecção Automática</p>
-                  <p className="text-xs text-slate-500">Identifica colunas Meta ou Google</p>
+                  <p className="text-xs text-slate-500">Reconhece Meta, Google e Modelo Angelus</p>
                 </div>
               </button>
 
@@ -347,7 +350,7 @@ export default function Importar() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold">Meta Ads</p>
-                  <p className="text-xs text-slate-500">Facebook & Instagram Ads</p>
+                  <p className="text-xs text-slate-500">Facebook & Instagram (Aba META_ADS)</p>
                 </div>
               </button>
 
@@ -372,7 +375,7 @@ export default function Importar() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold">Google Ads</p>
-                  <p className="text-xs text-slate-500">Search, PMax & YouTube</p>
+                  <p className="text-xs text-slate-500">Search, PMax, Display (Aba GOOGLE_ADS)</p>
                 </div>
               </button>
             </div>
@@ -406,8 +409,8 @@ export default function Importar() {
               Arraste o arquivo .xlsx aqui ou clique para selecionar
             </h3>
             <p className="text-xs text-slate-500 max-w-sm mb-4">
-              Suporta relatórios diários oficiais exportados do Meta Ads Manager e Google Ads
-              (máximo 10MB).
+              Compatível com o modelo <strong>Angelus de Performance de Mídia</strong> e exportações
+              oficiais de Meta & Google Ads.
             </p>
 
             <Button
@@ -451,7 +454,7 @@ export default function Importar() {
                       <FileSpreadsheet className="h-6 w-6" />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center flex-wrap gap-2">
                         <h4 className="font-semibold text-slate-900">{file.name}</h4>
                         <Badge
                           className={
@@ -462,8 +465,19 @@ export default function Importar() {
                         >
                           {parseResult.platform === 'meta' ? 'Meta Ads' : 'Google Ads'}
                         </Badge>
+                        {parseResult.isAngelusModel && (
+                          <Badge className="bg-emerald-600 text-white flex items-center gap-1 shadow-sm">
+                            <Award className="h-3 w-3" />
+                            Modelo Angelus detectado
+                          </Badge>
+                        )}
+                        {parseResult.sheetName && (
+                          <Badge variant="outline" className="text-slate-600 text-[10px]">
+                            Aba: {parseResult.sheetName}
+                          </Badge>
+                        )}
                       </div>
-                      <p className="text-xs text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-1">
                         {(file.size / 1024).toFixed(1)} KB • {parseResult.rows.length} registros
                         diários • {parseResult.uniqueCampaigns.length} campanhas identificadas
                       </p>
@@ -472,7 +486,7 @@ export default function Importar() {
 
                   <Button
                     onClick={() => setStep(2)}
-                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium"
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-md shadow-indigo-600/30"
                   >
                     Continuar para Revisão
                     <ArrowRight className="ml-2 h-4 w-4" />
@@ -487,43 +501,49 @@ export default function Importar() {
       {/* STEP 2: Review Data & Mapping */}
       {step === 2 && parseResult && customMapping && (
         <div className="space-y-6">
-          {/* Quick Stats Chips */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <Card className="bg-white border-slate-200 shadow-sm">
-              <CardContent className="p-4 flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-                  <Layers className="h-5 w-5" />
+          {/* Angelus Banner Info */}
+          {parseResult.isAngelusModel && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 flex items-center justify-between gap-3 text-emerald-900 shadow-sm">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-white shrink-0">
+                  <Award className="h-5 w-5" />
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500 font-medium">Linhas Processadas</p>
-                  <p className="text-lg font-bold text-slate-900">{parseResult.rows.length}</p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-white border-slate-200 shadow-sm">
-              <CardContent className="p-4 flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                  <Calendar className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-xs text-slate-500 font-medium">Período de Dados</p>
-                  <p className="text-xs font-bold text-slate-900 truncate">
-                    {parseResult.dateRange.min ? formatDateBR(parseResult.dateRange.min) : '-'} até{' '}
-                    {parseResult.dateRange.max ? formatDateBR(parseResult.dateRange.max) : '-'}
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-950">
+                    Modelo de Performance Angelus Detectado
+                  </h4>
+                  <p className="text-xs text-emerald-800">
+                    Colunas de Estado, Objetivo, Conjunto, Anúncio, Conversas e Visualizações LP
+                    foram mapeadas automaticamente. Colunas de fórmulas foram ignoradas.
                   </p>
                 </div>
+              </div>
+              <Badge className="bg-emerald-600 text-white shrink-0">100% Compatível</Badge>
+            </div>
+          )}
+
+          {/* Quick Stats Chips */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+            <Card className="bg-white border-slate-200 shadow-sm">
+              <CardContent className="p-3.5 flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                  <Layers className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-slate-500 font-medium">Linhas</p>
+                  <p className="text-base font-bold text-slate-900">{parseResult.rows.length}</p>
+                </div>
               </CardContent>
             </Card>
 
             <Card className="bg-white border-slate-200 shadow-sm">
-              <CardContent className="p-4 flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                  <DollarSign className="h-5 w-5" />
+              <CardContent className="p-3.5 flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                  <DollarSign className="h-4 w-4" />
                 </div>
-                <div>
-                  <p className="text-xs text-slate-500 font-medium">Investimento Total</p>
-                  <p className="text-base font-bold text-emerald-700">
+                <div className="min-w-0">
+                  <p className="text-[11px] text-slate-500 font-medium">Investimento</p>
+                  <p className="text-sm font-bold text-emerald-700 truncate">
                     {formatCurrencyBRL(parseResult.totalSpend)}
                   </p>
                 </div>
@@ -531,14 +551,57 @@ export default function Importar() {
             </Card>
 
             <Card className="bg-white border-slate-200 shadow-sm">
-              <CardContent className="p-4 flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
-                  <Users className="h-5 w-5" />
+              <CardContent className="p-3.5 flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                  <Users className="h-4 w-4" />
                 </div>
-                <div>
-                  <p className="text-xs text-slate-500 font-medium">Campanhas Únicas</p>
-                  <p className="text-lg font-bold text-slate-900">
+                <div className="min-w-0">
+                  <p className="text-[11px] text-slate-500 font-medium">Campanhas</p>
+                  <p className="text-base font-bold text-slate-900">
                     {parseResult.uniqueCampaigns.length}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white border-slate-200 shadow-sm">
+              <CardContent className="p-3.5 flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                  <MessageSquare className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-slate-500 font-medium">Conversas</p>
+                  <p className="text-base font-bold text-emerald-700">
+                    {formatNumberBR(parseResult.totalConversas)}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white border-slate-200 shadow-sm">
+              <CardContent className="p-3.5 flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
+                  <Globe className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-slate-500 font-medium">LPV (Página)</p>
+                  <p className="text-base font-bold text-violet-700">
+                    {formatNumberBR(parseResult.totalVisualizacoesLp)}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white border-slate-200 shadow-sm">
+              <CardContent className="p-3.5 flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                  <Calendar className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-slate-500 font-medium">Período</p>
+                  <p className="text-[11px] font-bold text-slate-900 truncate">
+                    {parseResult.dateRange.min ? formatDateBR(parseResult.dateRange.min) : '-'} até{' '}
+                    {parseResult.dateRange.max ? formatDateBR(parseResult.dateRange.max) : '-'}
                   </p>
                 </div>
               </CardContent>
@@ -551,8 +614,8 @@ export default function Importar() {
               <div>
                 <h3 className="text-base font-semibold text-slate-900">Mapeamento de Colunas</h3>
                 <p className="text-xs text-slate-500">
-                  Verifique ou ajuste a correspondência entre os campos do sistema e as colunas da
-                  planilha.
+                  Verifique ou ajuste a correspondência entre os campos da planilha e o banco de
+                  dados.
                 </p>
               </div>
 
@@ -571,11 +634,11 @@ export default function Importar() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {/* Date Field */}
               <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Data (Dia) *</label>
+                  <label className="text-xs font-semibold text-slate-700">Data Início *</label>
                   <Badge variant="outline" className="text-[10px] text-indigo-700 bg-indigo-50">
                     Obrigatório
                   </Badge>
@@ -600,7 +663,7 @@ export default function Importar() {
               {/* Campaign Name Field */}
               <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Nome da Campanha *</label>
+                  <label className="text-xs font-semibold text-slate-700">Campanha *</label>
                   <Badge variant="outline" className="text-[10px] text-indigo-700 bg-indigo-50">
                     Obrigatório
                   </Badge>
@@ -613,6 +676,73 @@ export default function Importar() {
                     <SelectValue placeholder="Selecione a coluna" />
                   </SelectTrigger>
                   <SelectContent>
+                    {parseResult.rawHeaders.map((h) => (
+                      <SelectItem key={h} value={h} className="text-xs">
+                        {h}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Estado Field */}
+              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">Estado (UF)</label>
+                  <Badge variant="outline" className="text-[10px] text-emerald-700 bg-emerald-50">
+                    Angelus
+                  </Badge>
+                </div>
+                <Select
+                  value={customMapping.estadoField || '__NONE__'}
+                  onValueChange={(val) => handleMappingChange('estadoField', val)}
+                >
+                  <SelectTrigger className="bg-white text-xs h-9">
+                    <SelectValue placeholder="Selecione a coluna" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
+                      (Nenhum)
+                    </SelectItem>
+                    {parseResult.rawHeaders.map((h) => (
+                      <SelectItem key={h} value={h} className="text-xs">
+                        {h}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Objetivo / Tipo Campanha Field */}
+              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">
+                    {parseResult.platform === 'meta' ? 'Objetivo da Campanha' : 'Tipo de Campanha'}
+                  </label>
+                  <Badge variant="outline" className="text-[10px] text-emerald-700 bg-emerald-50">
+                    Angelus
+                  </Badge>
+                </div>
+                <Select
+                  value={
+                    parseResult.platform === 'meta'
+                      ? customMapping.objetivoField || '__NONE__'
+                      : customMapping.tipoCampanhaField || '__NONE__'
+                  }
+                  onValueChange={(val) =>
+                    handleMappingChange(
+                      parseResult.platform === 'meta' ? 'objetivoField' : 'tipoCampanhaField',
+                      val,
+                    )
+                  }
+                >
+                  <SelectTrigger className="bg-white text-xs h-9">
+                    <SelectValue placeholder="Selecione a coluna" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
+                      (Nenhum)
+                    </SelectItem>
                     {parseResult.rawHeaders.map((h) => (
                       <SelectItem key={h} value={h} className="text-xs">
                         {h}
@@ -635,35 +765,6 @@ export default function Importar() {
                 <Select
                   value={customMapping.costField || '__NONE__'}
                   onValueChange={(val) => handleMappingChange('costField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
-                      (Nenhum)
-                    </SelectItem>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Reach Field (Meta only) */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Alcance (Usuários)</label>
-                  <Badge variant="outline" className="text-[10px] text-slate-500">
-                    {parseResult.platform === 'meta' ? 'Meta' : 'Ignorado Google'}
-                  </Badge>
-                </div>
-                <Select
-                  disabled={parseResult.platform === 'google'}
-                  value={customMapping.reachField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('reachField', val)}
                 >
                   <SelectTrigger className="bg-white text-xs h-9">
                     <SelectValue placeholder="Selecione a coluna" />
@@ -736,6 +837,151 @@ export default function Importar() {
                   </SelectContent>
                 </Select>
               </div>
+
+              {/* Conversas Iniciadas / WhatsApp */}
+              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Conversas Iniciadas
+                  </label>
+                  <Badge variant="outline" className="text-[10px] text-emerald-700 bg-emerald-50">
+                    Angelus
+                  </Badge>
+                </div>
+                <Select
+                  value={customMapping.conversasIniciadasField || '__NONE__'}
+                  onValueChange={(val) => handleMappingChange('conversasIniciadasField', val)}
+                >
+                  <SelectTrigger className="bg-white text-xs h-9">
+                    <SelectValue placeholder="Selecione a coluna" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
+                      (Nenhum)
+                    </SelectItem>
+                    {parseResult.rawHeaders.map((h) => (
+                      <SelectItem key={h} value={h} className="text-xs">
+                        {h}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Visualizações LP */}
+              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Visualizações LP (LPV)
+                  </label>
+                  <Badge variant="outline" className="text-[10px] text-emerald-700 bg-emerald-50">
+                    Angelus
+                  </Badge>
+                </div>
+                <Select
+                  value={customMapping.visualizacoesLpField || '__NONE__'}
+                  onValueChange={(val) => handleMappingChange('visualizacoesLpField', val)}
+                >
+                  <SelectTrigger className="bg-white text-xs h-9">
+                    <SelectValue placeholder="Selecione a coluna" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
+                      (Nenhum)
+                    </SelectItem>
+                    {parseResult.rawHeaders.map((h) => (
+                      <SelectItem key={h} value={h} className="text-xs">
+                        {h}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Conversões / Leads */}
+              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">Leads / Conversões</label>
+                  <Badge variant="outline" className="text-[10px] text-slate-500">
+                    Métrica
+                  </Badge>
+                </div>
+                <Select
+                  value={customMapping.conversionsField || '__NONE__'}
+                  onValueChange={(val) => handleMappingChange('conversionsField', val)}
+                >
+                  <SelectTrigger className="bg-white text-xs h-9">
+                    <SelectValue placeholder="Selecione a coluna" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
+                      (Nenhum)
+                    </SelectItem>
+                    {parseResult.rawHeaders.map((h) => (
+                      <SelectItem key={h} value={h} className="text-xs">
+                        {h}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Reach (Meta only) */}
+              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">Alcance (Usuários)</label>
+                  <Badge variant="outline" className="text-[10px] text-slate-500">
+                    {parseResult.platform === 'meta' ? 'Meta' : 'Ignorado Google'}
+                  </Badge>
+                </div>
+                <Select
+                  disabled={parseResult.platform === 'google'}
+                  value={customMapping.reachField || '__NONE__'}
+                  onValueChange={(val) => handleMappingChange('reachField', val)}
+                >
+                  <SelectTrigger className="bg-white text-xs h-9">
+                    <SelectValue placeholder="Selecione a coluna" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
+                      (Nenhum)
+                    </SelectItem>
+                    {parseResult.rawHeaders.map((h) => (
+                      <SelectItem key={h} value={h} className="text-xs">
+                        {h}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Interações (Google only) */}
+              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700">Interações</label>
+                  <Badge variant="outline" className="text-[10px] text-slate-500">
+                    Google Ads
+                  </Badge>
+                </div>
+                <Select
+                  value={customMapping.interacoesField || '__NONE__'}
+                  onValueChange={(val) => handleMappingChange('interacoesField', val)}
+                >
+                  <SelectTrigger className="bg-white text-xs h-9">
+                    <SelectValue placeholder="Selecione a coluna" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
+                      (Nenhum)
+                    </SelectItem>
+                    {parseResult.rawHeaders.map((h) => (
+                      <SelectItem key={h} value={h} className="text-xs">
+                        {h}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
           </div>
 
@@ -760,39 +1006,47 @@ export default function Importar() {
                 <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                   <tr>
                     <th className="py-2.5 px-3">Data</th>
+                    <th className="py-2.5 px-3">Estado</th>
                     <th className="py-2.5 px-3">Campanha</th>
-                    <th className="py-2.5 px-3">Plataforma</th>
+                    <th className="py-2.5 px-3">Objetivo / Tipo</th>
                     <th className="py-2.5 px-3 text-right">Gasto (R$)</th>
                     {parseResult.platform === 'meta' && (
                       <th className="py-2.5 px-3 text-right">Alcance</th>
                     )}
                     <th className="py-2.5 px-3 text-right">Impressões</th>
                     <th className="py-2.5 px-3 text-right">Cliques</th>
-                    <th className="py-2.5 px-3 text-right">Conversões</th>
+                    <th className="py-2.5 px-3 text-right">Conversas</th>
+                    <th className="py-2.5 px-3 text-right">LPV</th>
+                    <th className="py-2.5 px-3 text-right">Leads</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {parseResult.rows.slice(0, 15).map((row, idx) => (
                     <tr key={idx} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 px-3 font-medium text-slate-900">
+                      <td className="py-2.5 px-3 font-medium text-slate-900 whitespace-nowrap">
                         {formatDateBR(row.date)}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {row.estado ? (
+                          <Badge variant="outline" className="text-[10px] bg-slate-50 font-mono">
+                            {row.estado}
+                          </Badge>
+                        ) : (
+                          '—'
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-slate-800 max-w-xs truncate font-medium">
                         {row.campaignName}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
                         <Badge
                           variant="secondary"
-                          className={`text-[10px] ${
-                            row.platform === 'meta'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'bg-amber-100 text-amber-700'
-                          }`}
+                          className="text-[10px] bg-indigo-50 text-indigo-700"
                         >
-                          {row.platform === 'meta' ? 'Meta Ads' : 'Google Ads'}
+                          {row.objetivo || row.tipoCampanha || 'Padrão'}
                         </Badge>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-semibold text-emerald-700">
+                      <td className="py-2.5 px-3 text-right font-semibold text-emerald-700 whitespace-nowrap">
                         {formatCurrencyBRL(row.cost)}
                       </td>
                       {parseResult.platform === 'meta' && (
@@ -806,7 +1060,13 @@ export default function Importar() {
                       <td className="py-2.5 px-3 text-right text-slate-700 font-mono">
                         {formatNumberBR(row.clicks)}
                       </td>
-                      <td className="py-2.5 px-3 text-right text-slate-700 font-mono">
+                      <td className="py-2.5 px-3 text-right text-emerald-700 font-mono font-medium">
+                        {row.conversasIniciadas ?? 0}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-violet-700 font-mono">
+                        {row.visualizacoesLp ?? 0}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-slate-700 font-mono font-semibold">
                         {row.conversions}
                       </td>
                     </tr>
@@ -861,7 +1121,7 @@ export default function Importar() {
                     {parseResult.rows.length}
                   </p>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Linhas agregadas por campanha e data
+                    Linhas agregadas por campanha, período e estado
                   </p>
                 </div>
 
@@ -871,7 +1131,7 @@ export default function Importar() {
                     {parseResult.uniqueCampaigns.length}
                   </p>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Novas serão criadas; existentes receberão novas métricas
+                    Novas serão criadas; existentes receberão metadados e métricas
                   </p>
                 </div>
 
@@ -962,13 +1222,13 @@ export default function Importar() {
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-                  <p className="text-[11px] text-slate-500">Campanhas Existentes</p>
+                  <p className="text-[11px] text-slate-500">Campanhas Atualizadas</p>
                   <p className="text-xl font-bold text-slate-700">
                     {importResult.campaignsExisting}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-                  <p className="text-[11px] text-slate-500">Duplicados Ignorados</p>
+                  <p className="text-[11px] text-slate-500">Duplicados Tratados</p>
                   <p className="text-xl font-bold text-slate-500">{importResult.metricsSkipped}</p>
                 </div>
               </div>

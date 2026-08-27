@@ -1,6 +1,4 @@
-import type { PlatformType, ParsedMetricRow, ExcelColumnMapping, ParseResult } from '@/types'
-
-// Helper to normalize header text (lowercase, remove accents, trim, remove non-alphanumeric)
+// Helper to normalize header text (lowercase, remove accents, trim, normalize spaces)
 export function normalizeHeader(text: string): string {
   if (!text) return ''
   return text
@@ -8,31 +6,45 @@ export function normalizeHeader(text: string): string {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[_-]+/g, ' ')
     .trim()
 }
 
-// Synonym dictionary for Meta & Google column detection
+// Synonym dictionary for Meta & Google column detection including Angelus Model
 export const HEADER_SYNONYMS = {
   date: [
+    'data inicio',
+    'data de inicio',
     'dia',
     'data',
     'date',
     'day',
     'inicio do relatorio',
     'reporting starts',
-    'data de inicio',
     'start date',
     'data do relatorio',
   ],
-  campaign: [
-    'nome da campanha',
-    'campanha',
-    'campaign',
-    'campaign name',
+  dateEnd: ['data fim', 'data de termino', 'end date', 'data final', 'reporting ends'],
+  estado: ['estado', 'uf', 'state', 'regiao'],
+  campaign: ['campanha', 'nome da campanha', 'campaign', 'campaign name', 'campaign label'],
+  conjuntoAnuncios: [
+    'conjunto de anuncios',
+    'nome do conjunto de anuncios',
     'nome do conjunto',
-    'anuncio',
-    'campaign label',
+    'adset',
+    'ad set',
+    'ad set name',
   ],
+  anuncio: ['anuncio', 'nome do anuncio', 'ad', 'ad name', 'creative'],
+  objetivo: ['objetivo da campanha', 'objetivo', 'objective', 'campaign objective'],
+  tipoCampanha: [
+    'tipo de campanha google ads',
+    'tipo de campanha',
+    'campaign type',
+    'advertising channel type',
+  ],
+  statusCampanha: ['status campanha', 'status da campanha', 'campaign status', 'status'],
+  observacao: ['observacao / conversao', 'observacao', 'observacoes', 'nota', 'notes'],
   reach: [
     'alcance',
     'reach',
@@ -43,18 +55,18 @@ export const HEADER_SYNONYMS = {
   ],
   impressions: ['impressoes', 'impressions', 'impr.', 'impr', 'visualizacoes', 'views'],
   clicks: [
+    'cliques no link',
     'cliques',
     'clicks',
-    'cliques no link',
     'link clicks',
     'cliques (todos)',
     'clicks (all)',
     'cliques validos',
   ],
   cost: [
-    'valor usado',
     'valor gasto',
     'custo',
+    'valor usado',
     'cost',
     'amount spent',
     'spend',
@@ -63,17 +75,55 @@ export const HEADER_SYNONYMS = {
     'gasto',
   ],
   conversions: [
+    'conversoes / leads',
     'conversoes',
+    'leads',
+    'cadastros',
     'conversions',
     'resultados',
     'results',
     'compras',
     'purchases',
-    'leads',
-    'cadastros',
     'acoes',
   ],
+  visualizacoesLp: [
+    'visualizacoes da pagina de destino',
+    'visualizacoes de pagina de destino',
+    'visualizacoes lp',
+    'landing page views',
+    'lpv',
+    'page views',
+  ],
+  conversasIniciadas: [
+    'conversas iniciadas',
+    'conversas no whatsapp',
+    'conversas',
+    'messaging conversations started',
+    'whatsapp conversations',
+  ],
+  interacoes: ['interacoes', 'interactions', 'interaction count'],
 }
+
+// Columns that are formulas / calculated in the Angelus spreadsheet and must NOT be imported as inputs
+export const CALCULATED_COLUMNS_TO_IGNORE = [
+  'frequencia',
+  'ctr link',
+  'cpc link',
+  'cpm',
+  'cpl',
+  'custo por conversa',
+  'taxa clique->lp',
+  'taxa clique→lp',
+  'taxa clique lp',
+  'status por objetivo',
+  'ctr',
+  'cpc medio',
+  'cpc',
+  'custo por conversao',
+  'taxa de interacao',
+  'taxa de conversao',
+  'status por tipo',
+]
 
 // Format numbers in pt-BR
 export function formatCurrencyBRL(value: number): string {
@@ -152,7 +202,6 @@ export function parseDateToISO(val: unknown): string | null {
 
   // 1. If it's an Excel serial date number (e.g. 45612)
   if (typeof val === 'number') {
-    // Excel epoch begins Dec 30 1899
     const utcDays = Math.floor(val - 25569)
     const utcValue = utcDays * 86400
     const dateInfo = new Date(utcValue * 1000)
@@ -217,17 +266,13 @@ export function parseNumberCell(val: unknown): number {
   // Remove currency prefix / suffixes (R$, $, BRL, etc.)
   str = str.replace(/^[^\d,-]+/, '').replace(/[^\d,.-]+$/, '')
 
-  // If Brazilian format like 1.234,56 -> convert to 1234.56
   if (str.includes(',') && str.includes('.')) {
     if (str.indexOf('.') < str.indexOf(',')) {
-      // 1.234,56
       str = str.replace(/\./g, '').replace(',', '.')
     } else {
-      // 1,234.56
       str = str.replace(/,/g, '')
     }
   } else if (str.includes(',')) {
-    // 1234,56
     str = str.replace(',', '.')
   }
 

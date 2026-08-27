@@ -10,6 +10,7 @@ import Login from '@/pages/Login'
 import Index from '@/pages/Index'
 import Importar from '@/pages/Importar'
 import Campanhas from '@/pages/Campanhas'
+import Metas from '@/pages/Metas'
 import Projecoes from '@/pages/Projecoes'
 import NotFound from '@/pages/NotFound'
 
@@ -34,6 +35,7 @@ const App = () => (
             <Route path="/" element={<Index />} />
             <Route path="/importar" element={<Importar />} />
             <Route path="/campanhas" element={<Campanhas />} />
+            <Route path="/metas" element={<Metas />} />
             <Route path="/projecoes" element={<Projecoes />} />
           </Route>
 

@@ -12,6 +12,12 @@ import {
   CheckCircle2,
   PieChart as PieChartIcon,
   BarChart3,
+  Target,
+  MessageSquare,
+  Globe,
+  ArrowUpRight,
+  ArrowDownRight,
+  Check,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -33,8 +39,13 @@ import {
 import { useRealtime } from '@/hooks/use-realtime'
 import { KpiCard } from '@/components/dashboard/KpiCard'
 import { AiInsightsCard } from '@/components/dashboard/AiInsightsCard'
-import { metricsService, campaignsService, importsService } from '@/services/marketing'
-import type { DailyMetricRecord, CampaignRecord, ImportRecord } from '@/types'
+import {
+  metricsService,
+  campaignsService,
+  importsService,
+  metasService,
+} from '@/services/marketing'
+import type { DailyMetricRecord, CampaignRecord, ImportRecord, MetaRecord } from '@/types'
 import {
   formatCurrencyBRL,
   formatCompactNumber,
@@ -56,19 +67,22 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
   const [metrics, setMetrics] = useState<DailyMetricRecord[]>([])
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>([])
   const [recentImports, setRecentImports] = useState<ImportRecord[]>([])
+  const [metas, setMetas] = useState<MetaRecord[]>([])
   const [isLoading, setIsLoading] = useState(true)
 
   // Fetch data
   const fetchData = async () => {
     try {
-      const [allMetrics, allCampaigns, imports] = await Promise.all([
+      const [allMetrics, allCampaigns, imports, allMetas] = await Promise.all([
         metricsService.getAllMetrics(),
         campaignsService.getAll(),
         importsService.getRecent(5),
+        metasService.getAll(),
       ])
       setMetrics(allMetrics)
       setCampaigns(allCampaigns)
       setRecentImports(imports)
+      setMetas(allMetas)
     } catch (err) {
       console.error('Error fetching dashboard data:', err)
     } finally {
@@ -84,6 +98,7 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
   useRealtime('daily_metrics', () => fetchData())
   useRealtime('campaigns', () => fetchData())
   useRealtime('imports', () => fetchData())
+  useRealtime('metas', () => fetchData())
 
   // Date filtering logic
   const {
@@ -92,9 +107,9 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
     dailyChartData,
     platformSplit,
     topCampaigns,
+    consolidatedMedia,
   } = useMemo(() => {
     const now = new Date()
-    // Use latest date in dataset or today to prevent timezone discrepancies
     let maxDate = now
     if (metrics.length > 0) {
       const sortedDates = metrics.map((m) => new Date(m.date).getTime()).sort((a, b) => b - a)
@@ -127,6 +142,8 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
         googleReach: number
         totalReach: number
         clicks: number
+        conversas: number
+        lpv: number
       }
     >()
 
@@ -147,6 +164,8 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
         googleReach: 0,
         totalReach: 0,
         clicks: 0,
+        conversas: 0,
+        lpv: 0,
       })
     }
 
@@ -164,6 +183,8 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
           googleReach: 0,
           totalReach: 0,
           clicks: 0,
+          conversas: 0,
+          lpv: 0,
         }
         dayMap.set(dateKey, slot)
       }
@@ -177,6 +198,8 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
       slot.totalCost += m.cost || 0
       slot.totalReach += m.reach || 0
       slot.clicks += m.clicks || 0
+      slot.conversas += m.conversas_iniciadas || 0
+      slot.lpv += m.visualizacoes_lp || 0
     })
 
     const dailyChartData = Array.from(dayMap.values()).sort((a, b) => a.date.localeCompare(b.date))
@@ -208,11 +231,12 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
     // Top 5 Campaigns by Spend
     const campSpendMap = new Map<
       string,
-      { id: string; name: string; platform: string; spend: number }
+      { id: string; name: string; platform: string; spend: number; estado?: string }
     >()
     current.forEach((m) => {
       const campName = m.expand?.campaign?.name || 'Campanha Desconhecida'
       const campPlat = m.platform
+      const estado = m.expand?.campaign?.estado
       const key = m.campaign || campName
 
       if (campSpendMap.has(key)) {
@@ -223,6 +247,7 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
           name: campName,
           platform: campPlat,
           spend: m.cost || 0,
+          estado,
         })
       }
     })
@@ -231,12 +256,41 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
       .sort((a, b) => b.spend - a.spend)
       .slice(0, 5)
 
+    // Consolidated Media Dashboard (DASHBOARD_MIDIA reference from Angelus)
+    const metaMetrics = current.filter((m) => m.platform === 'meta')
+    const googleMetrics = current.filter((m) => m.platform === 'google')
+
+    const sumField = (list: DailyMetricRecord[], field: keyof DailyMetricRecord) =>
+      list.reduce((acc, m) => acc + (Number(m[field]) || 0), 0)
+
+    const consolidatedMedia = {
+      meta: {
+        cost: sumField(metaMetrics, 'cost'),
+        impressions: sumField(metaMetrics, 'impressions'),
+        reach: sumField(metaMetrics, 'reach'),
+        clicks: sumField(metaMetrics, 'clicks'),
+        conversions: sumField(metaMetrics, 'conversions'),
+        conversas: sumField(metaMetrics, 'conversas_iniciadas'),
+        lpv: sumField(metaMetrics, 'visualizacoes_lp'),
+      },
+      google: {
+        cost: sumField(googleMetrics, 'cost'),
+        impressions: sumField(googleMetrics, 'impressions'),
+        reach: 0,
+        clicks: sumField(googleMetrics, 'clicks'),
+        conversions: sumField(googleMetrics, 'conversions'),
+        conversas: sumField(googleMetrics, 'conversas_iniciadas'),
+        lpv: sumField(googleMetrics, 'visualizacoes_lp'),
+      },
+    }
+
     return {
       currentPeriodMetrics: current,
       previousPeriodMetrics: prev,
       dailyChartData,
       platformSplit,
       topCampaigns,
+      consolidatedMedia,
     }
   }, [metrics, periodDays])
 
@@ -253,6 +307,21 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
   const cpcCurrent = totalClicksCurrent > 0 ? totalCostCurrent / totalClicksCurrent : 0
   const cpcPrev = totalClicksPrev > 0 ? totalCostPrev / totalClicksPrev : 0
 
+  const totalConversasCurrent = currentPeriodMetrics.reduce(
+    (acc, m) => acc + (m.conversas_iniciadas || 0),
+    0,
+  )
+  const totalConversasPrev = previousPeriodMetrics.reduce(
+    (acc, m) => acc + (m.conversas_iniciadas || 0),
+    0,
+  )
+
+  const totalLpvCurrent = currentPeriodMetrics.reduce(
+    (acc, m) => acc + (m.visualizacoes_lp || 0),
+    0,
+  )
+  const totalLpvPrev = previousPeriodMetrics.reduce((acc, m) => acc + (m.visualizacoes_lp || 0), 0)
+
   // Sparklines
   const costSparkline = dailyChartData.map((d) => ({ val: d.totalCost }))
   const reachSparkline = dailyChartData.map((d) => ({ val: d.totalReach }))
@@ -260,6 +329,81 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
   const cpcSparkline = dailyChartData.map((d) => ({
     val: d.clicks > 0 ? d.totalCost / d.clicks : 0,
   }))
+  const conversasSparkline = dailyChartData.map((d) => ({ val: d.conversas }))
+  const lpvSparkline = dailyChartData.map((d) => ({ val: d.lpv }))
+
+  // Calculate Metas vs Realizado summary cards
+  const metasVsRealizado = useMemo(() => {
+    if (metas.length === 0 || currentPeriodMetrics.length === 0) return []
+
+    return metas.map((meta) => {
+      // Find matching metrics by platform and campaign objective / tipo
+      const matchingMetrics = currentPeriodMetrics.filter((m) => {
+        if (m.platform !== meta.plataforma) return false
+        const camp = m.expand?.campaign
+        if (!camp) return true // fallback include if all
+        if (meta.plataforma === 'meta') {
+          return (
+            camp.objective?.toLowerCase().includes(meta.objetivo_tipo.toLowerCase()) ||
+            meta.objetivo_tipo.toLowerCase().includes(camp.objective?.toLowerCase() || '')
+          )
+        } else {
+          return (
+            camp.tipo_campanha?.toLowerCase().includes(meta.objetivo_tipo.toLowerCase()) ||
+            meta.objetivo_tipo.toLowerCase().includes(camp.tipo_campanha?.toLowerCase() || '')
+          )
+        }
+      })
+
+      const targetList =
+        matchingMetrics.length > 0
+          ? matchingMetrics
+          : currentPeriodMetrics.filter((m) => m.platform === meta.plataforma)
+
+      const cost = targetList.reduce((acc, m) => acc + (m.cost || 0), 0)
+      const impressions = targetList.reduce((acc, m) => acc + (m.impressions || 0), 0)
+      const conversions = targetList.reduce((acc, m) => acc + (m.conversions || 0), 0)
+      const conversas = targetList.reduce((acc, m) => acc + (m.conversas_iniciadas || 0), 0)
+      const lpv = targetList.reduce((acc, m) => acc + (m.visualizacoes_lp || 0), 0)
+
+      let realValor = 0
+      const metricType = meta.metrica_principal.toLowerCase()
+
+      if (metricType.includes('cpm')) {
+        realValor = impressions > 0 ? (cost / impressions) * 1000 : 0
+      } else if (
+        metricType.includes('cpl') ||
+        metricType.includes('lead') ||
+        metricType.includes('conversão')
+      ) {
+        realValor = conversions > 0 ? cost / conversions : 0
+      } else if (metricType.includes('conversa')) {
+        realValor = conversas > 0 ? cost / conversas : conversions > 0 ? cost / conversions : 0
+      } else if (metricType.includes('visualizacao') || metricType.includes('lp')) {
+        realValor = lpv > 0 ? cost / lpv : 0
+      } else {
+        realValor = conversions > 0 ? cost / conversions : 0
+      }
+
+      // In cost metrics, lower is better (real <= meta is good/green)
+      const isGood = realValor > 0 && realValor <= meta.meta_valor
+      const percentDiff =
+        meta.meta_valor > 0 ? ((realValor - meta.meta_valor) / meta.meta_valor) * 100 : 0
+
+      return {
+        id: meta.id,
+        plataforma: meta.plataforma,
+        objetivo_tipo: meta.objetivo_tipo,
+        metrica_principal: meta.metrica_principal,
+        meta_valor: meta.meta_valor,
+        real_valor: realValor,
+        unidade: meta.unidade,
+        isGood,
+        percentDiff,
+        observacao: meta.observacao,
+      }
+    })
+  }, [metas, currentPeriodMetrics])
 
   if (!isLoading && metrics.length === 0) {
     return (
@@ -269,8 +413,8 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
         </div>
         <h3 className="text-lg font-bold text-slate-900">Nenhum dado encontrado</h3>
         <p className="text-xs text-slate-500 max-w-sm mt-1 mb-6">
-          Importe sua primeira planilha exportada do Meta Ads ou Google Ads para visualizar
-          métricas, gráficos e projeções.
+          Importe sua primeira planilha no modelo Angelus (ou relatório do Meta/Google Ads) para
+          visualizar métricas e metas consolidadas.
         </p>
         <Button
           onClick={() => navigate('/importar')}
@@ -285,8 +429,8 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
 
   return (
     <div className="space-y-6 transition-opacity duration-200">
-      {/* 4 KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* 6 KPI Cards (Including Conversas Iniciadas and Visualizações LP from Angelus) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <KpiCard
           title="Gasto Total"
           value={totalCostCurrent}
@@ -306,7 +450,7 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
           sparklineData={reachSparkline}
         />
         <KpiCard
-          title="Cliques Totais"
+          title="Cliques no Link"
           value={totalClicksCurrent}
           previousValue={totalClicksPrev}
           type="number"
@@ -323,7 +467,131 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
           color="#10B981"
           sparklineData={cpcSparkline}
         />
+        <KpiCard
+          title="Conversas WhatsApp"
+          value={totalConversasCurrent}
+          previousValue={totalConversasPrev}
+          type="number"
+          icon="conversas"
+          color="#10B981"
+          sparklineData={conversasSparkline}
+        />
+        <KpiCard
+          title="Visualizações LP"
+          value={totalLpvCurrent}
+          previousValue={totalLpvPrev}
+          type="number"
+          icon="lpv"
+          color="#8B5CF6"
+          sparklineData={lpvSparkline}
+        />
       </div>
+
+      {/* Metas vs Realizado Section (Based on metas collection) */}
+      {metasVsRealizado.length > 0 && (
+        <Card className="border-slate-200 shadow-sm bg-white overflow-hidden">
+          <CardContent className="p-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                  <Target className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Metas vs. Realizado (Modelo Angelus)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Comparativo de custo unitário real vs meta planejada por objetivo
+                  </p>
+                </div>
+              </div>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate('/metas')}
+                className="text-xs border-slate-200 hover:bg-slate-50 text-slate-700"
+              >
+                Gerenciar Metas
+                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+              </Button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+              {metasVsRealizado.slice(0, 8).map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-slate-100 p-4 bg-slate-50/50 hover:bg-slate-50 transition-colors flex flex-col justify-between"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <Badge
+                          className={`text-[9px] px-1.5 py-0 ${
+                            item.plataforma === 'meta'
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {item.plataforma === 'meta' ? 'Meta' : 'Google'}
+                        </Badge>
+                        <span className="text-xs font-semibold text-slate-800 truncate max-w-[140px]">
+                          {item.objetivo_tipo}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 uppercase tracking-wider font-medium">
+                        {item.metrica_principal}
+                      </p>
+                    </div>
+
+                    <Badge
+                      className={`text-[10px] font-semibold ${
+                        item.real_valor === 0
+                          ? 'bg-slate-100 text-slate-500'
+                          : item.isGood
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                            : 'bg-rose-100 text-rose-800 border-rose-200'
+                      }`}
+                    >
+                      {item.real_valor === 0
+                        ? 'Sem dados'
+                        : item.isGood
+                          ? 'Dentro da meta'
+                          : 'Abaixo da meta'}
+                    </Badge>
+                  </div>
+
+                  <div className="mt-3 pt-2 border-t border-slate-200/60 flex items-baseline justify-between text-xs font-mono">
+                    <div>
+                      <span className="text-[10px] text-slate-400 block font-sans">Realizado</span>
+                      <strong
+                        className={`text-sm ${
+                          item.real_valor === 0
+                            ? 'text-slate-400'
+                            : item.isGood
+                              ? 'text-emerald-700 font-bold'
+                              : 'text-rose-600 font-bold'
+                        }`}
+                      >
+                        {item.real_valor > 0 ? formatCurrencyBRL(item.real_valor) : '—'}
+                      </strong>
+                    </div>
+
+                    <div className="text-right">
+                      <span className="text-[10px] text-slate-400 block font-sans">
+                        Meta Inicial
+                      </span>
+                      <span className="text-slate-600 font-medium">
+                        {formatCurrencyBRL(item.meta_valor)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Row 1 Charts: Custo ao longo do tempo + Alcance ao longo do tempo */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -581,6 +849,14 @@ export default function Dashboard({ periodDays = 30 }: DashboardProps) {
                           >
                             {camp.platform === 'meta' ? 'Meta' : 'Google'}
                           </Badge>
+                          {camp.estado && (
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] px-1 py-0 bg-slate-50 font-mono shrink-0"
+                            >
+                              {camp.estado}
+                            </Badge>
+                          )}
                           <span className="font-medium text-slate-800 truncate">{camp.name}</span>
                         </div>
                         <span className="font-mono font-bold text-slate-900">
