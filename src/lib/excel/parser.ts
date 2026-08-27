@@ -16,20 +16,25 @@ export function detectPlatformFromHeaders(headers: string[]): {
   const normHeaders = headers.map(normalizeHeader)
 
   // Explicit Angelus signatures
+  // Meta: "Objetivo da campanha", "Conjunto de anúncios", "Conversas iniciadas", "Visualizações da página de destino", "Cliques no link"
   const hasMetaAngelus = normHeaders.some((h) =>
     [
       'objetivo da campanha',
       'conjunto de anuncios',
       'conversas iniciadas',
       'cliques no link',
+      'valor gasto',
     ].includes(h),
   )
+
+  // Google: "Tipo de campanha Google Ads", "Observação / conversão", "Interações", "Conversões / leads", "Status campanha"
   const hasGoogleAngelus = normHeaders.some((h) =>
     [
       'tipo de campanha google ads',
       'observacao / conversao',
       'interacoes',
       'conversoes / leads',
+      'status campanha',
     ].includes(h),
   )
 
@@ -39,7 +44,7 @@ export function detectPlatformFromHeaders(headers: string[]): {
     normHeaders.includes('estado') ||
     normHeaders.includes('visualizacoes da pagina de destino')
 
-  if (hasMetaAngelus) {
+  if (hasMetaAngelus && !hasGoogleAngelus) {
     return { platform: 'meta', confidence: 'high', isAngelusModel: true }
   }
 
@@ -47,9 +52,11 @@ export function detectPlatformFromHeaders(headers: string[]): {
     return { platform: 'google', confidence: 'high', isAngelusModel: true }
   }
 
-  // Meta Ads standard signatures: contains "alcance" / "reach" or "inicio do relatorio" or "nome do conjunto"
+  // Meta Ads standard signatures
   const hasReach = normHeaders.some((h) =>
-    HEADER_SYNONYMS.reach.some((syn) => h.includes(syn) || syn.includes(h)),
+    HEADER_SYNONYMS.reach.some(
+      (syn) => h === normalizeHeader(syn) || h.includes(normalizeHeader(syn)),
+    ),
   )
   const hasMetaKeywords = normHeaders.some((h) =>
     [
@@ -85,13 +92,13 @@ export function detectPlatformFromHeaders(headers: string[]): {
   return { platform: 'meta', confidence: 'low', isAngelusModel }
 }
 
-// Auto-match column headers to schema fields
+// Auto-match column headers to schema fields, strictly skipping calculated/formula columns
 export function autoMatchColumns(headers: string[]): ExcelColumnMapping {
   const findMatch = (synonyms: string[]) => {
     // 1. Exact match normalized
     for (const header of headers) {
       const norm = normalizeHeader(header)
-      // Check if it's a calculated formula column we should ignore
+      // Check if it's an explicit calculated formula column we should ignore
       if (CALCULATED_COLUMNS_TO_IGNORE.includes(norm)) {
         continue
       }
@@ -293,9 +300,10 @@ export function processRawRows(
         ? Math.max(0, Math.round(parseNumberCell(row[mapping.interacoesField])))
         : 0
 
-    // Distinguish row by campaign name and date (or ad if Meta ads granular row)
+    // Distinguish row by campaign name, ad, and date
     const subKey = anuncio ? `_${anuncio}` : ''
-    const key = `${campaignName.toLowerCase()}${subKey}___${isoDate}`
+    const estadoKey = estado ? `_${estado}` : ''
+    const key = `${campaignName.toLowerCase()}${subKey}${estadoKey}___${isoDate}`
 
     if (aggregatedMap.has(key)) {
       const existing = aggregatedMap.get(key)!

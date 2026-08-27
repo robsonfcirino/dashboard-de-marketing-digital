@@ -2,6 +2,23 @@ export type PlatformType = 'meta' | 'google'
 export type CampaignStatus = 'ativa' | 'pausada' | 'encerrada'
 export type ImportStatus = 'processando' | 'concluido' | 'erro'
 
+// Config options from spreadsheet CONFIG tab
+export const CONFIG_ESTADOS = ['PR', 'SC', 'RS'] as const
+export const CONFIG_CANAIS = ['Meta Ads', 'Google Ads'] as const
+export const CONFIG_FUNIS = ['Topo', 'Meio', 'Fundo'] as const
+export const CONFIG_STATUS = ['Dentro da meta', 'Atenção', 'Abaixo da meta'] as const
+export const CONFIG_PRIORIDADES = ['Alta', 'Média', 'Baixa'] as const
+export const CONFIG_TIPOS_TESTE = [
+  'Criativo',
+  'Público',
+  'Oferta',
+  'Landing page',
+  'Formulário',
+  'Comercial',
+  'Outro',
+] as const
+export const CONFIG_RESPONSAVEIS = ['Você', 'Gabi', 'Ambas'] as const
+
 export interface UserRecord {
   id: string
   email: string
@@ -73,6 +90,99 @@ export interface ImportRecord {
   updated: string
 }
 
+// Operational Collections Records
+export interface AnaliseSemanalRecord {
+  id: string
+  data_analise: string
+  periodo_analisado?: string
+  responsavel?: string
+  estado?: string
+  canal?: string
+  tipo_objetivo?: string
+  problema_resultado?: string
+  diagnostico?: string
+  hipotese?: string
+  evidencia?: string
+  acao_recomendada?: string
+  metrica_sucesso?: string
+  data_revisao?: string
+  resultado_apos_acao?: string
+  created: string
+  updated: string
+}
+
+export interface DiagnosticoRecord {
+  id: string
+  sintoma: string
+  pergunta_investigacao?: string
+  possiveis_causas?: string
+  dados_verificar?: string
+  diagnostico_observado?: string
+  hipotese?: string
+  acao?: string
+  aprendizado?: string
+  created: string
+  updated: string
+}
+
+export interface TesteRecord {
+  id: string
+  id_teste?: string
+  data_criacao?: string
+  responsavel?: string
+  tipo?: string
+  estado?: string
+  canal?: string
+  hipotese?: string
+  variavel_alterada?: string
+  metrica_primaria?: string
+  baseline?: string
+  meta?: string
+  data_inicio?: string
+  data_fim?: string
+  resultado?: string
+  conclusao?: string
+  proximo_passo?: string
+  status?: string
+  created: string
+  updated: string
+}
+
+export interface BenchmarkRecord {
+  id: string
+  periodo?: string
+  estado?: string
+  canal?: string
+  tipo_objetivo?: string
+  investimento?: number
+  impressoes?: number
+  cliques?: number
+  leads_conversoes?: number
+  conversas?: number
+  custo_principal?: number
+  observacoes?: string
+  created: string
+  updated: string
+}
+
+export interface DesenvGabiRecord {
+  id: string
+  data?: string
+  periodo?: string
+  estado?: string
+  canal?: string
+  tipo_objetivo?: string
+  o_que_aconteceu?: string
+  por_que_aconteceu?: string
+  dados_sustentam?: string
+  outras_explicacoes?: string
+  acao_recomendada?: string
+  revisao?: string
+  aprendizado?: string
+  created: string
+  updated: string
+}
+
 export interface DateRangeOption {
   value: 7 | 30 | 90
   label: string
@@ -80,7 +190,7 @@ export interface DateRangeOption {
 
 export interface ParsedMetricRow {
   date: string // YYYY-MM-DD
-  dateEnd?: string // YYYY-MM-DD (Data fim opcional)
+  dateEnd?: string // YYYY-MM-DD
   campaignName: string
   platform: PlatformType
   estado?: string

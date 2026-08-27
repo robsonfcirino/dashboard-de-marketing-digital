@@ -14,6 +14,11 @@ import {
   ChevronDown,
   Sparkles,
   ShieldCheck,
+  ClipboardList,
+  Stethoscope,
+  FlaskConical,
+  BarChart3,
+  UserCog,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -38,11 +43,19 @@ export default function Layout({ periodDays = 30, onPeriodChange }: LayoutProps)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
 
   const navItems = [
-    { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/importar', label: 'Importar Dados', icon: Upload },
-    { to: '/campanhas', label: 'Campanhas', icon: Megaphone },
-    { to: '/metas', label: 'Metas', icon: Target },
-    { to: '/projecoes', label: 'Projeções', icon: TrendingUp },
+    { to: '/', label: 'Dashboard Geral', icon: LayoutDashboard },
+    { to: '/campanhas', label: 'Campanhas & Anúncios', icon: Megaphone },
+    { to: '/metas', label: 'Metas por Objetivo', icon: Target },
+    { to: '/projecoes', label: 'Projeções & Cenários', icon: TrendingUp },
+    { to: '/importar', label: 'Importar Planilha', icon: Upload },
+  ]
+
+  const operationalNavItems = [
+    { to: '/analise-semanal', label: 'Análise Semanal', icon: ClipboardList },
+    { to: '/diagnosticos', label: 'Diagnósticos', icon: Stethoscope },
+    { to: '/testes', label: 'Testes & Exp.', icon: FlaskConical },
+    { to: '/benchmarks', label: 'Benchmarks', icon: BarChart3 },
+    { to: '/desenvolvimento', label: 'Desenvolvimento Gabi', icon: UserCog },
   ]
 
   // Page title and subtitle mapping
@@ -84,11 +97,46 @@ export default function Layout({ periodDays = 30, onPeriodChange }: LayoutProps)
           showPeriodSelector: true,
           showImportButton: true,
         }
+      case '/analise-semanal':
+        return {
+          title: 'Análise Semanal (Operacional)',
+          subtitle: 'Registro contínuo de diagnósticos, hipóteses, ações e revisões',
+          showPeriodSelector: false,
+          showImportButton: false,
+        }
+      case '/diagnosticos':
+        return {
+          title: 'Guia de Diagnósticos',
+          subtitle: 'Investigação sistemática de sintomas e aprendizados práticos',
+          showPeriodSelector: false,
+          showImportButton: false,
+        }
+      case '/testes':
+        return {
+          title: 'Testes & Experimentação',
+          subtitle: 'Registro e tracking de testes A/B de criativos, públicos e páginas',
+          showPeriodSelector: false,
+          showImportButton: false,
+        }
+      case '/benchmarks':
+        return {
+          title: 'Histórico de Benchmarks',
+          subtitle: 'Consolidado histórico de investimento e métricas por canal',
+          showPeriodSelector: false,
+          showImportButton: false,
+        }
+      case '/desenvolvimento':
+        return {
+          title: 'Desenvolvimento Técnico (Gabi)',
+          subtitle: 'Reflexões e evolução individual de performance de mídia',
+          showPeriodSelector: false,
+          showImportButton: false,
+        }
       default:
         return {
-          title: 'Pulso Digital',
-          subtitle: 'Painel de Gestão de Mídia de Performance',
-          showPeriodSelector: false,
+          title: 'Visão Geral',
+          subtitle: 'Acompanhamento integrado de Meta Ads e Google Ads',
+          showPeriodSelector: true,
           showImportButton: true,
         }
     }

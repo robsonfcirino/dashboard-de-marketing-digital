@@ -6,6 +6,11 @@ import type {
   MetaRecord,
   PlatformType,
   ParsedMetricRow,
+  AnaliseSemanalRecord,
+  DiagnosticoRecord,
+  TesteRecord,
+  BenchmarkRecord,
+  DesenvGabiRecord,
 } from '@/types'
 
 export interface ImportExecutionResult {
@@ -91,6 +96,114 @@ export const metasService = {
 
   async delete(id: string): Promise<boolean> {
     return await pb.collection('metas').delete(id)
+  },
+}
+
+export const analiseSemanalService = {
+  async getAll(): Promise<AnaliseSemanalRecord[]> {
+    return await pb.collection('analise_semanal').getFullList<AnaliseSemanalRecord>({
+      sort: '-data_analise,-created',
+    })
+  },
+
+  async create(
+    data: Omit<AnaliseSemanalRecord, 'id' | 'created' | 'updated'>,
+  ): Promise<AnaliseSemanalRecord> {
+    return await pb.collection('analise_semanal').create<AnaliseSemanalRecord>(data)
+  },
+
+  async update(id: string, data: Partial<AnaliseSemanalRecord>): Promise<AnaliseSemanalRecord> {
+    return await pb.collection('analise_semanal').update<AnaliseSemanalRecord>(id, data)
+  },
+
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('analise_semanal').delete(id)
+  },
+}
+
+export const diagnosticosService = {
+  async getAll(): Promise<DiagnosticoRecord[]> {
+    return await pb.collection('diagnosticos').getFullList<DiagnosticoRecord>({
+      sort: '-created',
+    })
+  },
+
+  async create(
+    data: Omit<DiagnosticoRecord, 'id' | 'created' | 'updated'>,
+  ): Promise<DiagnosticoRecord> {
+    return await pb.collection('diagnosticos').create<DiagnosticoRecord>(data)
+  },
+
+  async update(id: string, data: Partial<DiagnosticoRecord>): Promise<DiagnosticoRecord> {
+    return await pb.collection('diagnosticos').update<DiagnosticoRecord>(id, data)
+  },
+
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('diagnosticos').delete(id)
+  },
+}
+
+export const testesService = {
+  async getAll(): Promise<TesteRecord[]> {
+    return await pb.collection('testes').getFullList<TesteRecord>({
+      sort: '-created',
+    })
+  },
+
+  async create(data: Omit<TesteRecord, 'id' | 'created' | 'updated'>): Promise<TesteRecord> {
+    return await pb.collection('testes').create<TesteRecord>(data)
+  },
+
+  async update(id: string, data: Partial<TesteRecord>): Promise<TesteRecord> {
+    return await pb.collection('testes').update<TesteRecord>(id, data)
+  },
+
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('testes').delete(id)
+  },
+}
+
+export const benchmarksService = {
+  async getAll(): Promise<BenchmarkRecord[]> {
+    return await pb.collection('benchmarks').getFullList<BenchmarkRecord>({
+      sort: '-created',
+    })
+  },
+
+  async create(
+    data: Omit<BenchmarkRecord, 'id' | 'created' | 'updated'>,
+  ): Promise<BenchmarkRecord> {
+    return await pb.collection('benchmarks').create<BenchmarkRecord>(data)
+  },
+
+  async update(id: string, data: Partial<BenchmarkRecord>): Promise<BenchmarkRecord> {
+    return await pb.collection('benchmarks').update<BenchmarkRecord>(id, data)
+  },
+
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('benchmarks').delete(id)
+  },
+}
+
+export const desenvGabiService = {
+  async getAll(): Promise<DesenvGabiRecord[]> {
+    return await pb.collection('desenv_gabi').getFullList<DesenvGabiRecord>({
+      sort: '-data,-created',
+    })
+  },
+
+  async create(
+    data: Omit<DesenvGabiRecord, 'id' | 'created' | 'updated'>,
+  ): Promise<DesenvGabiRecord> {
+    return await pb.collection('desenv_gabi').create<DesenvGabiRecord>(data)
+  },
+
+  async update(id: string, data: Partial<DesenvGabiRecord>): Promise<DesenvGabiRecord> {
+    return await pb.collection('desenv_gabi').update<DesenvGabiRecord>(id, data)
+  },
+
+  async delete(id: string): Promise<boolean> {
+    return await pb.collection('desenv_gabi').delete(id)
   },
 }
 
@@ -236,13 +349,11 @@ export const importsService = {
         metricsInserted++
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err)
-        // Check if it's a duplicate by unique index or already exists
         if (
           msg.toLowerCase().includes('unique') ||
           msg.toLowerCase().includes('já existe') ||
           msg.toLowerCase().includes('idx_daily_metrics')
         ) {
-          // Attempt update if metric already exists for this campaign and date
           try {
             const existingRecords = await pb
               .collection('daily_metrics')

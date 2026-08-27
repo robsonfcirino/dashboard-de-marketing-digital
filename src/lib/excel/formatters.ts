@@ -10,11 +10,35 @@ export function normalizeHeader(text: string): string {
     .trim()
 }
 
-// Synonym dictionary for Meta & Google column detection including Angelus Model
+// Columns that are formulas / calculated in the Angelus spreadsheet and must be explicitly ignored on import:
+// Meta Ads: Frequência | CTR link | CPC link | CPM | CPL | Custo por conversa | Taxa clique→LP | Status por objetivo
+// Google Ads: CTR | CPC médio | CPM | Custo por conversão | Taxa de interação | Taxa de conversão | Status por tipo
+export const CALCULATED_COLUMNS_TO_IGNORE = [
+  'frequencia',
+  'ctr link',
+  'cpc link',
+  'cpm',
+  'cpl',
+  'custo por conversa',
+  'taxa clique->lp',
+  'taxa clique→lp',
+  'taxa clique lp',
+  'status por objetivo',
+  'ctr',
+  'cpc medio',
+  'cpc',
+  'custo por conversao',
+  'taxa de interacao',
+  'taxa de conversao',
+  'status por tipo',
+]
+
+// Synonym dictionary for exact and flexible Meta & Google column detection
 export const HEADER_SYNONYMS = {
   date: [
     'data inicio',
     'data de inicio',
+    'data início',
     'dia',
     'data',
     'date',
@@ -24,18 +48,26 @@ export const HEADER_SYNONYMS = {
     'start date',
     'data do relatorio',
   ],
-  dateEnd: ['data fim', 'data de termino', 'end date', 'data final', 'reporting ends'],
+  dateEnd: [
+    'data fim',
+    'data de termino',
+    'data término',
+    'end date',
+    'data final',
+    'reporting ends',
+  ],
   estado: ['estado', 'uf', 'state', 'regiao'],
   campaign: ['campanha', 'nome da campanha', 'campaign', 'campaign name', 'campaign label'],
   conjuntoAnuncios: [
     'conjunto de anuncios',
+    'conjunto de anúncios',
     'nome do conjunto de anuncios',
     'nome do conjunto',
     'adset',
     'ad set',
     'ad set name',
   ],
-  anuncio: ['anuncio', 'nome do anuncio', 'ad', 'ad name', 'creative'],
+  anuncio: ['anuncio', 'anúncio', 'nome do anuncio', 'ad', 'ad name', 'creative'],
   objetivo: ['objetivo da campanha', 'objetivo', 'objective', 'campaign objective'],
   tipoCampanha: [
     'tipo de campanha google ads',
@@ -44,7 +76,15 @@ export const HEADER_SYNONYMS = {
     'advertising channel type',
   ],
   statusCampanha: ['status campanha', 'status da campanha', 'campaign status', 'status'],
-  observacao: ['observacao / conversao', 'observacao', 'observacoes', 'nota', 'notes'],
+  observacao: [
+    'observacao / conversao',
+    'observação / conversão',
+    'observacao',
+    'observação',
+    'observacoes',
+    'nota',
+    'notes',
+  ],
   reach: [
     'alcance',
     'reach',
@@ -53,7 +93,15 @@ export const HEADER_SYNONYMS = {
     'alcance estimado',
     'pessoas alcancadas',
   ],
-  impressions: ['impressoes', 'impressions', 'impr.', 'impr', 'visualizacoes', 'views'],
+  impressions: [
+    'impressoes',
+    'impressões',
+    'impressions',
+    'impr.',
+    'impr',
+    'visualizacoes',
+    'views',
+  ],
   clicks: [
     'cliques no link',
     'cliques',
@@ -76,7 +124,9 @@ export const HEADER_SYNONYMS = {
   ],
   conversions: [
     'conversoes / leads',
+    'conversões / leads',
     'conversoes',
+    'conversões',
     'leads',
     'cadastros',
     'conversions',
@@ -88,6 +138,7 @@ export const HEADER_SYNONYMS = {
   ],
   visualizacoesLp: [
     'visualizacoes da pagina de destino',
+    'visualizações da página de destino',
     'visualizacoes de pagina de destino',
     'visualizacoes lp',
     'landing page views',
@@ -101,29 +152,8 @@ export const HEADER_SYNONYMS = {
     'messaging conversations started',
     'whatsapp conversations',
   ],
-  interacoes: ['interacoes', 'interactions', 'interaction count'],
+  interacoes: ['interacoes', 'interações', 'interactions', 'interaction count'],
 }
-
-// Columns that are formulas / calculated in the Angelus spreadsheet and must NOT be imported as inputs
-export const CALCULATED_COLUMNS_TO_IGNORE = [
-  'frequencia',
-  'ctr link',
-  'cpc link',
-  'cpm',
-  'cpl',
-  'custo por conversa',
-  'taxa clique->lp',
-  'taxa clique→lp',
-  'taxa clique lp',
-  'status por objetivo',
-  'ctr',
-  'cpc medio',
-  'cpc',
-  'custo por conversao',
-  'taxa de interacao',
-  'taxa de conversao',
-  'status por tipo',
-]
 
 // Format numbers in pt-BR
 export function formatCurrencyBRL(value: number): string {
