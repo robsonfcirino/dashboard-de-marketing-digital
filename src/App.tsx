@@ -1,50 +1,45 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { Toaster } from '@/components/ui/toaster'
-import { Toaster as Sonner } from '@/components/ui/sonner'
-import { TooltipProvider } from '@/components/ui/tooltip'
-import { AuthProvider } from '@/contexts/AuthContext'
-import { ProtectedRoute } from '@/components/ProtectedRoute'
-import LayoutContainer from '@/components/LayoutContainer'
+import { Routes, Route, Navigate } from 'react-router-dom'
+import { AuthProvider } from './contexts/AuthContext'
+import LayoutWrapper from './components/LayoutWrapper'
+import ProtectedRoute from './components/ProtectedRoute'
+import Index from './pages/Index'
+import Importar from './pages/Importar'
+import Campanhas from './pages/Campanhas'
+import Metas from './pages/Metas'
+import Projecoes from './pages/Projecoes'
+import AnaliseSemanal from './pages/AnaliseSemanal'
+import Diagnosticos from './pages/Diagnosticos'
+import Testes from './pages/Testes'
+import Benchmarks from './pages/Benchmarks'
+import DesenvGabi from './pages/DesenvGabi'
+import Login from './pages/Login'
+import NotFound from './pages/NotFound'
+import { Toaster } from '@/components/ui/sonner'
 
-import Login from '@/pages/Login'
-import Index from '@/pages/Index'
-import Importar from '@/pages/Importar'
-import Campanhas from '@/pages/Campanhas'
-import Metas from '@/pages/Metas'
-import Projecoes from '@/pages/Projecoes'
-import NotFound from '@/pages/NotFound'
-
-const App = () => (
-  <BrowserRouter>
+export default function App() {
+  return (
     <AuthProvider>
-      <TooltipProvider>
-        <Toaster />
-        <Sonner richColors position="top-right" />
-        <Routes>
-          {/* Public Login Route */}
-          <Route path="/login" element={<Login />} />
+      <Routes>
+        <Route path="/login" element={<Login />} />
 
-          {/* Protected Application Routes */}
-          <Route
-            element={
-              <ProtectedRoute>
-                <LayoutContainer />
-              </ProtectedRoute>
-            }
-          >
+        <Route element={<ProtectedRoute />}>
+          <Route element={<LayoutWrapper />}>
             <Route path="/" element={<Index />} />
             <Route path="/importar" element={<Importar />} />
             <Route path="/campanhas" element={<Campanhas />} />
             <Route path="/metas" element={<Metas />} />
             <Route path="/projecoes" element={<Projecoes />} />
+            <Route path="/analise-semanal" element={<AnaliseSemanal />} />
+            <Route path="/diagnosticos" element={<Diagnosticos />} />
+            <Route path="/testes" element={<Testes />} />
+            <Route path="/benchmarks" element={<Benchmarks />} />
+            <Route path="/desenvolvimento" element={<DesenvGabi />} />
           </Route>
+        </Route>
 
-          {/* Fallback */}
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </TooltipProvider>
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+      <Toaster position="top-right" richColors />
     </AuthProvider>
-  </BrowserRouter>
-)
-
-export default App
+  )
+}

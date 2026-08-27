@@ -1,28 +1,19 @@
-import { useState, useRef, type DragEvent, type ChangeEvent } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Upload,
+  UploadCloud,
   FileSpreadsheet,
   CheckCircle2,
   AlertTriangle,
   ArrowRight,
-  ArrowLeft,
-  Loader2,
-  Sparkles,
   RefreshCw,
-  Layers,
-  Calendar,
-  DollarSign,
-  Users,
-  Check,
-  ChevronDown,
+  Clock,
+  Sparkles,
   Info,
-  HelpCircle,
-  AlertCircle,
-  CheckCircle,
-  MessageSquare,
-  Globe,
-  Award,
+  Check,
+  ChevronRight,
+  ShieldCheck,
+  Table as TableIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -36,1238 +27,620 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { toast } from 'sonner'
-import type { PlatformType, ParseResult, ExcelColumnMapping } from '@/types'
-import { parseExcelFile } from '@/lib/excel'
-import { processRawRows } from '@/lib/excel/parser'
-import { formatCurrencyBRL, formatNumberBR, formatDateBR } from '@/lib/excel/formatters'
-import { importsService, type ImportExecutionResult } from '@/services/marketing'
+import { parseExcelFile, type ParseResult } from '@/lib/excel'
+import { importsService } from '@/services/marketing'
+import type { ImportRecord, PlatformType } from '@/types'
+import {
+  formatCurrencyBRL,
+  formatNumberBR,
+  formatDateBR,
+  formatCompactNumber,
+} from '@/lib/excel/formatters'
+import { useRealtime } from '@/hooks/use-realtime'
 
 export default function Importar() {
   const navigate = useNavigate()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // Wizard Step (1, 2, 3)
+  // Step state: 1: upload, 2: preview & map, 3: importing / done
   const [step, setStep] = useState<1 | 2 | 3>(1)
-
-  // File state
-  const [file, setFile] = useState<File | null>(null)
-  const [isDragging, setIsDragging] = useState(false)
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [isParsing, setIsParsing] = useState(false)
-  const [fileError, setFileError] = useState<string | null>(null)
-
-  // Platform selection state
-  const [platformMode, setPlatformMode] = useState<PlatformType | 'auto'>('auto')
-
-  // Parse result state
   const [parseResult, setParseResult] = useState<ParseResult | null>(null)
-  const [customMapping, setCustomMapping] = useState<ExcelColumnMapping | null>(null)
 
-  // Import Execution state
-  const [isImporting, setIsImporting] = useState(false)
-  const [importProgress, setImportProgress] = useState(0)
-  const [importPhaseText, setImportPhaseText] = useState('')
-  const [importResult, setImportResult] = useState<ImportExecutionResult | null>(null)
+  // Available sheets when multi-sheet workbook is parsed
+  const [availableSheets, setAvailableSheets] = useState<string[]>([])
+  const [selectedSheet, setSelectedSheet] = useState<string>('')
 
-  const handleFile = async (selectedFile: File) => {
-    setFileError(null)
+  // Overrides & state
+  const [selectedPlatform, setSelectedPlatform] = useState<PlatformType>('meta')
+  const [isExecuting, setIsExecuting] = useState(false)
+  const [progressMsg, setProgressMsg] = useState('')
+  const [progressPercent, setProgressPercent] = useState(0)
+  const [recentImports, setRecentImports] = useState<ImportRecord[]>([])
+  const [dragActive, setDragActive] = useState(false)
 
-    // Validate extension
-    if (!selectedFile.name.endsWith('.xlsx') && !selectedFile.name.endsWith('.xls')) {
-      setFileError('Formato inválido. Apenas planilhas Excel (.xlsx) são aceitas.')
-      return
-    }
-
-    // Validate size (max 15MB)
-    if (selectedFile.size > 15 * 1024 * 1024) {
-      setFileError('O arquivo excede o limite máximo permitido de 15MB.')
-      return
-    }
-
-    setFile(selectedFile)
-    setIsParsing(true)
-
+  const loadRecentImports = async () => {
     try {
-      const result = await parseExcelFile(selectedFile, platformMode)
-      setParseResult(result)
-      setCustomMapping(result.mapping)
+      const recs = await importsService.getRecent(5)
+      setRecentImports(recs)
+    } catch {
+      /* ignore */
+    }
+  }
 
-      if (result.errors.length > 0 && result.rows.length === 0) {
-        setFileError(result.errors.join('\n'))
+  useEffect(() => {
+    loadRecentImports()
+  }, [])
+
+  useRealtime('imports', () => loadRecentImports())
+
+  const handleFileProcess = async (file: File, sheetToLoad?: string) => {
+    setIsParsing(true)
+    try {
+      const res = await parseExcelFile(file, sheetToLoad || undefined)
+      setParseResult(res)
+      setSelectedPlatform(res.platform)
+      setStep(2)
+
+      if (res.errors.length > 0) {
+        toast.warning('Planilha lida com alguns avisos.', {
+          description: `${res.errors.length} aviso(s) detectado(s). Revise a pré-visualização.`,
+        })
       } else {
-        const msgModel = result.isAngelusModel ? ' (Modelo Angelus detectado automaticamente)' : ''
         toast.success(
-          `Planilha processada com sucesso: ${result.rows.length} registros diários${msgModel}.`,
+          res.isAngelusModel
+            ? 'Modelo Angelus detectado com sucesso!'
+            : 'Planilha processada com sucesso!',
         )
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Falha ao ler planilha Excel.'
-      setFileError(msg)
+      const msg = err instanceof Error ? err.message : 'Erro ao processar arquivo Excel.'
+      toast.error('Erro na leitura do arquivo', { description: msg })
     } finally {
       setIsParsing(false)
     }
   }
 
-  const handleDragOver = (e: DragEvent) => {
-    e.preventDefault()
-    setIsDragging(true)
+  const onFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (files && files.length > 0) {
+      const file = files[0]
+      setSelectedFile(file)
+      handleFileProcess(file)
+    }
   }
 
-  const handleDragLeave = (e: DragEvent) => {
+  const handleDrag = (e: React.DragEvent) => {
     e.preventDefault()
-    setIsDragging(false)
+    e.stopPropagation()
+    if (e.type === 'dragenter' || e.type === 'dragover') {
+      setDragActive(true)
+    } else if (e.type === 'dragleave') {
+      setDragActive(false)
+    }
   }
 
-  const handleDrop = (e: DragEvent) => {
+  const handleDrop = (e: React.DragEvent) => {
     e.preventDefault()
-    setIsDragging(false)
+    e.stopPropagation()
+    setDragActive(false)
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFile(e.dataTransfer.files[0])
+      const file = e.dataTransfer.files[0]
+      if (!file.name.match(/\.(xlsx|xls|csv)$/i)) {
+        toast.error('Formato não suportado', {
+          description: 'Por favor, envie um arquivo .xlsx, .xls ou .csv da Angelus.',
+        })
+        return
+      }
+      setSelectedFile(file)
+      handleFileProcess(file)
     }
   }
 
-  const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      handleFile(e.target.files[0])
-    }
-  }
-
-  const handleMappingChange = (field: keyof ExcelColumnMapping, value: string) => {
-    if (!parseResult || !customMapping) return
-    const updated = { ...customMapping, [field]: value === '__NONE__' ? '' : value }
-    setCustomMapping(updated)
-
-    // Re-process rows with new mapping
-    const reprocessed = processRawRows(
-      parseResult.rawHeaders,
-      parseResult.rawRows,
-      updated,
-      parseResult.platform,
-    )
-
-    setParseResult({
-      ...parseResult,
-      mapping: updated,
-      rows: reprocessed.rows,
-      uniqueCampaigns: reprocessed.uniqueCampaigns,
-      dateRange: reprocessed.dateRange,
-      totalSpend: reprocessed.totalSpend,
-      totalConversas: reprocessed.totalConversas,
-      totalVisualizacoesLp: reprocessed.totalVisualizacoesLp,
-      errors: reprocessed.errors,
-    })
-  }
-
-  const handlePlatformChange = (p: PlatformType) => {
-    if (!parseResult || !customMapping) return
-    const reprocessed = processRawRows(
-      parseResult.rawHeaders,
-      parseResult.rawRows,
-      customMapping,
-      p,
-    )
-    setParseResult({
-      ...parseResult,
-      platform: p,
-      rows: reprocessed.rows,
-      uniqueCampaigns: reprocessed.uniqueCampaigns,
-      dateRange: reprocessed.dateRange,
-      totalSpend: reprocessed.totalSpend,
-      totalConversas: reprocessed.totalConversas,
-      totalVisualizacoesLp: reprocessed.totalVisualizacoesLp,
-      errors: reprocessed.errors,
-    })
-  }
-
-  const handleStartImport = async () => {
-    if (!parseResult || !file) return
-    setIsImporting(true)
-    setImportProgress(10)
-    setImportPhaseText('Iniciando importação…')
+  const executeConfirmImport = async () => {
+    if (!parseResult || !selectedFile) return
+    setIsExecuting(true)
+    setStep(3)
+    setProgressPercent(10)
+    setProgressMsg('Iniciando importação no banco de dados…')
 
     try {
-      const res = await importsService.executeImport(
-        file.name,
-        parseResult.platform,
+      const result = await importsService.executeImport(
+        selectedFile.name,
+        selectedPlatform,
         parseResult.rows,
         (phase, percent) => {
-          setImportPhaseText(phase)
-          setImportProgress(percent)
+          setProgressMsg(phase)
+          setProgressPercent(percent)
         },
       )
 
-      setImportResult(res)
-      toast.success(`Importação concluída! ${res.metricsInserted} métricas inseridas.`)
+      toast.success('Importação concluída!', {
+        description: `${result.metricsInserted} métricas importadas e ${result.campaignsCreated} novas campanhas cadastradas.`,
+      })
+      await loadRecentImports()
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Erro ao persistir dados.'
-      toast.error(`Falha na importação: ${msg}`)
+      const msg = err instanceof Error ? err.message : 'Falha ao salvar importação.'
+      toast.error('Erro durante a importação', { description: msg })
     } finally {
-      setIsImporting(false)
+      setIsExecuting(false)
     }
   }
 
-  const resetWizard = () => {
-    setStep(1)
-    setFile(null)
+  const resetAll = () => {
+    setSelectedFile(null)
     setParseResult(null)
-    setCustomMapping(null)
-    setFileError(null)
-    setImportResult(null)
-    setImportProgress(0)
-    if (fileInputRef.current) fileInputRef.current.value = ''
+    setStep(1)
+    setProgressPercent(0)
+    setProgressMsg('')
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
   }
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Wizard Step Indicator */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="mx-auto max-w-2xl">
-          <div className="relative flex items-center justify-between">
-            {/* Connecting line */}
-            <div className="absolute left-6 right-6 top-1/2 h-0.5 -translate-y-1/2 bg-slate-200">
-              <div
-                className="h-full bg-gradient-to-r from-indigo-500 to-violet-600 transition-all duration-300"
-                style={{
-                  width: step === 1 ? '0%' : step === 2 ? '50%' : '100%',
-                }}
-              />
-            </div>
+      {/* Step Indicator Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">Importação de Planilha Angelus</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Importe dados das abas <strong>META_ADS</strong> ou <strong>GOOGLE_ADS</strong>. As
+            colunas calculadas são recalculadas pelo sistema.
+          </p>
+        </div>
 
-            {/* Step 1 */}
-            <div className="relative z-10 flex flex-col items-center gap-2">
-              <div
-                className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold transition-all ${
-                  step > 1
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : step === 1
-                      ? 'border-2 border-indigo-600 bg-indigo-50 text-indigo-600 ring-4 ring-indigo-50'
-                      : 'border-2 border-slate-300 bg-white text-slate-400'
-                }`}
-              >
-                {step > 1 ? <Check className="h-5 w-5 stroke-[2.5]" /> : '1'}
-              </div>
-              <span
-                className={`text-xs font-medium ${step >= 1 ? 'text-slate-900' : 'text-slate-400'}`}
-              >
-                1. Selecionar Arquivo
-              </span>
-            </div>
+        {/* Steps Badge */}
+        <div className="flex items-center gap-2">
+          <div
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
+              step === 1
+                ? 'bg-indigo-600 text-white'
+                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+            }`}
+          >
+            {step > 1 ? <Check className="h-3.5 w-3.5" /> : <span>1</span>}
+            <span>Upload</span>
+          </div>
 
-            {/* Step 2 */}
-            <div className="relative z-10 flex flex-col items-center gap-2">
-              <div
-                className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold transition-all ${
-                  step > 2
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                    : step === 2
-                      ? 'border-2 border-indigo-600 bg-indigo-50 text-indigo-600 ring-4 ring-indigo-50'
-                      : 'border-2 border-slate-300 bg-white text-slate-400'
-                }`}
-              >
-                {step > 2 ? <Check className="h-5 w-5 stroke-[2.5]" /> : '2'}
-              </div>
-              <span
-                className={`text-xs font-medium ${step >= 2 ? 'text-slate-900' : 'text-slate-400'}`}
-              >
-                2. Revisar Dados
-              </span>
-            </div>
+          <ChevronRight className="h-4 w-4 text-slate-300" />
 
-            {/* Step 3 */}
-            <div className="relative z-10 flex flex-col items-center gap-2">
-              <div
-                className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold transition-all ${
-                  importResult
-                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
-                    : step === 3
-                      ? 'border-2 border-indigo-600 bg-indigo-50 text-indigo-600 ring-4 ring-indigo-50'
-                      : 'border-2 border-slate-300 bg-white text-slate-400'
-                }`}
-              >
-                {importResult ? <Check className="h-5 w-5 stroke-[2.5]" /> : '3'}
-              </div>
-              <span
-                className={`text-xs font-medium ${step === 3 ? 'text-slate-900' : 'text-slate-400'}`}
-              >
-                3. Confirmar & Importar
-              </span>
-            </div>
+          <div
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
+              step === 2
+                ? 'bg-indigo-600 text-white'
+                : step > 2
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-slate-100 text-slate-400'
+            }`}
+          >
+            {step > 2 ? <Check className="h-3.5 w-3.5" /> : <span>2</span>}
+            <span>Validação</span>
+          </div>
+
+          <ChevronRight className="h-4 w-4 text-slate-300" />
+
+          <div
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
+              step === 3 ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-400'
+            }`}
+          >
+            <span>3</span>
+            <span>Conclusão</span>
           </div>
         </div>
       </div>
 
-      {/* STEP 1: Select File & Platform */}
+      {/* STEP 1: UPLOAD AREA */}
       {step === 1 && (
-        <div className="space-y-6">
-          {/* Platform Choice Cards */}
-          <div className="space-y-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Plataforma de Origem
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {/* Auto detect */}
-              <button
-                type="button"
-                onClick={() => setPlatformMode('auto')}
-                className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition-all ${
-                  platformMode === 'auto'
-                    ? 'border-indigo-600 bg-indigo-50/70 text-indigo-950 ring-2 ring-indigo-600/20 shadow-sm'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                }`}
-              >
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2">
+            <Card className="border-slate-200 shadow-sm overflow-hidden">
+              <CardContent className="p-8">
                 <div
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg ${
-                    platformMode === 'auto'
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-slate-100 text-slate-600'
+                  onDragEnter={handleDrag}
+                  onDragLeave={handleDrag}
+                  onDragOver={handleDrag}
+                  onDrop={handleDrop}
+                  onClick={() => fileInputRef.current?.click()}
+                  className={`flex flex-col items-center justify-center border-2 border-dashed rounded-2xl p-10 cursor-pointer transition-all duration-200 text-center ${
+                    dragActive
+                      ? 'border-indigo-500 bg-indigo-50/70 scale-[1.01]'
+                      : 'border-slate-300 hover:border-indigo-400 hover:bg-slate-50/70'
                   }`}
                 >
-                  <Sparkles className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold">Detecção Automática</p>
-                  <p className="text-xs text-slate-500">Reconhece Meta, Google e Modelo Angelus</p>
-                </div>
-              </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".xlsx, .xls, .csv"
+                    className="hidden"
+                    onChange={onFileInputChange}
+                  />
 
-              {/* Meta Ads */}
-              <button
-                type="button"
-                onClick={() => setPlatformMode('meta')}
-                className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition-all ${
-                  platformMode === 'meta'
-                    ? 'border-blue-600 bg-blue-50/70 text-blue-950 ring-2 ring-blue-600/20 shadow-sm'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                <div
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg ${
-                    platformMode === 'meta'
-                      ? 'bg-[#2563EB] text-white'
-                      : 'bg-blue-100 text-blue-700'
-                  }`}
-                >
-                  <Layers className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold">Meta Ads</p>
-                  <p className="text-xs text-slate-500">Facebook & Instagram (Aba META_ADS)</p>
-                </div>
-              </button>
-
-              {/* Google Ads */}
-              <button
-                type="button"
-                onClick={() => setPlatformMode('google')}
-                className={`flex items-center gap-3.5 rounded-xl border p-4 text-left transition-all ${
-                  platformMode === 'google'
-                    ? 'border-amber-500 bg-amber-50/70 text-amber-950 ring-2 ring-amber-500/20 shadow-sm'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                <div
-                  className={`flex h-10 w-10 items-center justify-center rounded-lg ${
-                    platformMode === 'google'
-                      ? 'bg-[#F59E0B] text-white'
-                      : 'bg-amber-100 text-amber-700'
-                  }`}
-                >
-                  <FileSpreadsheet className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold">Google Ads</p>
-                  <p className="text-xs text-slate-500">Search, PMax, Display (Aba GOOGLE_ADS)</p>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Large Dropzone */}
-          <div
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            className={`group relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-12 text-center transition-all cursor-pointer ${
-              isDragging
-                ? 'border-indigo-600 bg-indigo-50/50 scale-[1.005]'
-                : 'border-slate-300 bg-white hover:border-indigo-400 hover:bg-slate-50/60 shadow-sm'
-            }`}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".xlsx,.xls"
-              className="hidden"
-              onChange={handleFileInputChange}
-            />
-
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 mb-4 group-hover:scale-110 transition-transform">
-              <Upload className="h-8 w-8" />
-            </div>
-
-            <h3 className="text-base font-semibold text-slate-900 mb-1">
-              Arraste o arquivo .xlsx aqui ou clique para selecionar
-            </h3>
-            <p className="text-xs text-slate-500 max-w-sm mb-4">
-              Compatível com o modelo <strong>Angelus de Performance de Mídia</strong> e exportações
-              oficiais de Meta & Google Ads.
-            </p>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="rounded-lg border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-            >
-              Escolher arquivo do computador
-            </Button>
-          </div>
-
-          {/* Inline File Errors */}
-          {fileError && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 shrink-0 text-red-500 mt-0.5" />
-              <div className="space-y-1">
-                <p className="font-medium">Atenção ao importar o arquivo:</p>
-                <p className="text-xs text-red-600 whitespace-pre-line">{fileError}</p>
-              </div>
-            </div>
-          )}
-
-          {/* Parsing Loading State */}
-          {isParsing && (
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-6 flex items-center justify-center gap-3 text-indigo-900">
-              <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
-              <span className="text-sm font-medium">
-                Lendo e estruturando dados da planilha Excel…
-              </span>
-            </div>
-          )}
-
-          {/* Parsed File Card Confirmation */}
-          {parseResult && file && !isParsing && (
-            <Card className="border-indigo-200 bg-indigo-50/30">
-              <CardContent className="p-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-                      <FileSpreadsheet className="h-6 w-6" />
-                    </div>
-                    <div>
-                      <div className="flex items-center flex-wrap gap-2">
-                        <h4 className="font-semibold text-slate-900">{file.name}</h4>
-                        <Badge
-                          className={
-                            parseResult.platform === 'meta'
-                              ? 'bg-blue-600 text-white'
-                              : 'bg-amber-600 text-white'
-                          }
-                        >
-                          {parseResult.platform === 'meta' ? 'Meta Ads' : 'Google Ads'}
-                        </Badge>
-                        {parseResult.isAngelusModel && (
-                          <Badge className="bg-emerald-600 text-white flex items-center gap-1 shadow-sm">
-                            <Award className="h-3 w-3" />
-                            Modelo Angelus detectado
-                          </Badge>
-                        )}
-                        {parseResult.sheetName && (
-                          <Badge variant="outline" className="text-slate-600 text-[10px]">
-                            Aba: {parseResult.sheetName}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-500 mt-1">
-                        {(file.size / 1024).toFixed(1)} KB • {parseResult.rows.length} registros
-                        diários • {parseResult.uniqueCampaigns.length} campanhas identificadas
-                      </p>
-                    </div>
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600 shadow-sm mb-4">
+                    <UploadCloud className="h-8 w-8" />
                   </div>
 
-                  <Button
-                    onClick={() => setStep(2)}
-                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-md shadow-indigo-600/30"
-                  >
-                    Continuar para Revisão
-                    <ArrowRight className="ml-2 h-4 w-4" />
-                  </Button>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Arraste o arquivo Excel da Angelus ou clique para selecionar
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1 max-w-sm">
+                    Suporta arquivos <strong>.xlsx</strong> e <strong>.csv</strong> com as abas
+                    META_ADS ou GOOGLE_ADS preenchidas.
+                  </p>
+
+                  <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+                    <Badge variant="outline" className="text-[11px] bg-slate-50 font-normal">
+                      ID
+                    </Badge>
+                    <Badge variant="outline" className="text-[11px] bg-slate-50 font-normal">
+                      Data início / fim
+                    </Badge>
+                    <Badge variant="outline" className="text-[11px] bg-slate-50 font-normal">
+                      Estado (PR, SC, RS)
+                    </Badge>
+                    <Badge variant="outline" className="text-[11px] bg-slate-50 font-normal">
+                      Campanha
+                    </Badge>
+                    <Badge variant="outline" className="text-[11px] bg-slate-50 font-normal">
+                      Objetivo / Tipo
+                    </Badge>
+                    <Badge variant="outline" className="text-[11px] bg-slate-50 font-normal">
+                      Valor Gasto / Custo
+                    </Badge>
+                  </div>
+                </div>
+
+                {isParsing && (
+                  <div className="mt-4 flex items-center justify-center gap-3 p-4 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs">
+                    <RefreshCw className="h-4 w-4 animate-spin" />
+                    <span>Lendo e mapeando as colunas da planilha Angelus…</span>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Right column: Guide & recent imports */}
+          <div className="space-y-6">
+            <Card className="border-slate-200 shadow-sm bg-gradient-to-br from-indigo-900 to-slate-900 text-white">
+              <CardContent className="p-5">
+                <div className="flex items-center gap-2 mb-3">
+                  <Sparkles className="h-4 w-4 text-amber-300" />
+                  <h4 className="font-bold text-sm">Estrutura Angelus</h4>
+                </div>
+                <div className="text-xs space-y-2.5 text-slate-300">
+                  <p>
+                    O sistema reconhece automaticamente os cabeçalhos de entrada e{' '}
+                    <strong>ignora fórmulas calculadas</strong> (CTR, CPC, CPM, CPL,
+                    Custo/conversa).
+                  </p>
+                  <div className="rounded-lg bg-white/10 p-2.5 border border-white/10 space-y-1">
+                    <p className="font-semibold text-white">Abas Suportadas:</p>
+                    <p className="text-[11px] text-indigo-200">
+                      • <strong>META_ADS:</strong> Conjunto, Anúncio, Conversas, LPV
+                    </p>
+                    <p className="text-[11px] text-blue-200">
+                      • <strong>GOOGLE_ADS:</strong> Tipo (Pesquisa, Display, PMax), Interações
+                    </p>
+                  </div>
                 </div>
               </CardContent>
             </Card>
-          )}
+
+            <Card className="border-slate-200 shadow-sm">
+              <CardContent className="p-5">
+                <h4 className="font-bold text-sm text-slate-900 mb-3 flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-slate-500" />
+                  Últimas Importações
+                </h4>
+
+                {recentImports.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-4 text-center">
+                    Nenhuma importação registrada ainda.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {recentImports.map((imp) => (
+                      <div
+                        key={imp.id}
+                        className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs"
+                      >
+                        <div className="truncate mr-2">
+                          <p className="font-semibold text-slate-800 truncate">{imp.filename}</p>
+                          <p className="text-[10px] text-slate-500">
+                            {formatDateBR(imp.created)} • {imp.rows_imported} linhas
+                          </p>
+                        </div>
+                        <Badge
+                          className={`text-[10px] uppercase shrink-0 ${
+                            imp.platform === 'meta'
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {imp.platform}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
         </div>
       )}
 
-      {/* STEP 2: Review Data & Mapping */}
-      {step === 2 && parseResult && customMapping && (
+      {/* STEP 2: PREVIEW & VALIDATION */}
+      {step === 2 && parseResult && (
         <div className="space-y-6">
-          {/* Angelus Banner Info */}
-          {parseResult.isAngelusModel && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 flex items-center justify-between gap-3 text-emerald-900 shadow-sm">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-white shrink-0">
-                  <Award className="h-5 w-5" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-950">
-                    Modelo de Performance Angelus Detectado
-                  </h4>
-                  <p className="text-xs text-emerald-800">
-                    Colunas de Estado, Objetivo, Conjunto, Anúncio, Conversas e Visualizações LP
-                    foram mapeadas automaticamente. Colunas de fórmulas foram ignoradas.
-                  </p>
-                </div>
-              </div>
-              <Badge className="bg-emerald-600 text-white shrink-0">100% Compatível</Badge>
-            </div>
-          )}
-
-          {/* Quick Stats Chips */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
-            <Card className="bg-white border-slate-200 shadow-sm">
-              <CardContent className="p-3.5 flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-                  <Layers className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] text-slate-500 font-medium">Linhas</p>
-                  <p className="text-base font-bold text-slate-900">{parseResult.rows.length}</p>
+          {/* Summary Card */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <Card className="border-slate-200 shadow-sm">
+              <CardContent className="p-4">
+                <p className="text-xs text-slate-500 font-medium">Plataforma Detectada</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <Badge
+                    className={`text-xs px-2.5 py-0.5 font-bold ${
+                      selectedPlatform === 'meta'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-amber-600 text-white'
+                    }`}
+                  >
+                    {selectedPlatform === 'meta' ? 'Meta Ads' : 'Google Ads'}
+                  </Badge>
+                  {parseResult.isAngelusModel && (
+                    <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] flex items-center gap-1">
+                      <ShieldCheck className="h-3 w-3" />
+                      Modelo Angelus
+                    </Badge>
+                  )}
                 </div>
               </CardContent>
             </Card>
 
-            <Card className="bg-white border-slate-200 shadow-sm">
-              <CardContent className="p-3.5 flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                  <DollarSign className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] text-slate-500 font-medium">Investimento</p>
-                  <p className="text-sm font-bold text-emerald-700 truncate">
-                    {formatCurrencyBRL(parseResult.totalSpend)}
-                  </p>
-                </div>
+            <Card className="border-slate-200 shadow-sm">
+              <CardContent className="p-4">
+                <p className="text-xs text-slate-500 font-medium">Linhas & Campanhas</p>
+                <p className="text-lg font-bold text-slate-900 mt-0.5">
+                  {formatNumberBR(parseResult.rows.length)} linhas
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {parseResult.uniqueCampaigns.length} campanhas únicas
+                </p>
               </CardContent>
             </Card>
 
-            <Card className="bg-white border-slate-200 shadow-sm">
-              <CardContent className="p-3.5 flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                  <Users className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] text-slate-500 font-medium">Campanhas</p>
-                  <p className="text-base font-bold text-slate-900">
-                    {parseResult.uniqueCampaigns.length}
-                  </p>
-                </div>
+            <Card className="border-slate-200 shadow-sm">
+              <CardContent className="p-4">
+                <p className="text-xs text-slate-500 font-medium">Investimento Mapeado</p>
+                <p className="text-lg font-bold text-indigo-600 mt-0.5">
+                  {formatCurrencyBRL(parseResult.totalSpend)}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Período:{' '}
+                  {parseResult.dateRange.min ? formatDateBR(parseResult.dateRange.min) : '—'} a{' '}
+                  {parseResult.dateRange.max ? formatDateBR(parseResult.dateRange.max) : '—'}
+                </p>
               </CardContent>
             </Card>
 
-            <Card className="bg-white border-slate-200 shadow-sm">
-              <CardContent className="p-3.5 flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                  <MessageSquare className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] text-slate-500 font-medium">Conversas</p>
-                  <p className="text-base font-bold text-emerald-700">
-                    {formatNumberBR(parseResult.totalConversas)}
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-white border-slate-200 shadow-sm">
-              <CardContent className="p-3.5 flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
-                  <Globe className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] text-slate-500 font-medium">LPV (Página)</p>
-                  <p className="text-base font-bold text-violet-700">
-                    {formatNumberBR(parseResult.totalVisualizacoesLp)}
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-white border-slate-200 shadow-sm">
-              <CardContent className="p-3.5 flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-                  <Calendar className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] text-slate-500 font-medium">Período</p>
-                  <p className="text-[11px] font-bold text-slate-900 truncate">
-                    {parseResult.dateRange.min ? formatDateBR(parseResult.dateRange.min) : '-'} até{' '}
-                    {parseResult.dateRange.max ? formatDateBR(parseResult.dateRange.max) : '-'}
-                  </p>
-                </div>
+            <Card className="border-slate-200 shadow-sm">
+              <CardContent className="p-4">
+                <p className="text-xs text-slate-500 font-medium">Conversas / LPV</p>
+                <p className="text-lg font-bold text-slate-900 mt-0.5">
+                  {formatNumberBR(parseResult.totalConversas)} conv.
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {formatNumberBR(parseResult.totalVisualizacoesLp)} views LP
+                </p>
               </CardContent>
             </Card>
           </div>
 
-          {/* Column Mapping Section */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          {/* Action Bar */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl bg-indigo-50 border border-indigo-100">
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold">
+                <TableIcon className="h-5 w-5" />
+              </div>
               <div>
-                <h3 className="text-base font-semibold text-slate-900">Mapeamento de Colunas</h3>
-                <p className="text-xs text-slate-500">
-                  Verifique ou ajuste a correspondência entre os campos da planilha e o banco de
-                  dados.
+                <p className="text-xs font-bold text-indigo-950">
+                  Pronto para importar {parseResult.rows.length} registros no banco
+                </p>
+                <p className="text-[11px] text-indigo-700">
+                  Arquivo: <strong>{selectedFile?.name}</strong>
                 </p>
               </div>
+            </div>
 
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={resetAll} className="text-xs">
+                Escolher Outro Arquivo
+              </Button>
+              <Button
+                size="sm"
+                onClick={executeConfirmImport}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs shadow-sm"
+              >
+                Confirmar & Salvar no Banco
+                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+
+          {/* Preview Table */}
+          <Card className="border-slate-200 shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-slate-600">Plataforma:</span>
-                <Badge
-                  onClick={() =>
-                    handlePlatformChange(parseResult.platform === 'meta' ? 'google' : 'meta')
-                  }
-                  className={`cursor-pointer ${
-                    parseResult.platform === 'meta' ? 'bg-blue-600' : 'bg-amber-600'
-                  }`}
-                >
-                  {parseResult.platform === 'meta' ? 'Meta Ads' : 'Google Ads'} (Alternar)
-                </Badge>
+                <FileSpreadsheet className="h-4 w-4 text-slate-600" />
+                <h4 className="text-xs font-bold text-slate-900">
+                  Pré-visualização dos Dados Mapeados (Primeiras 10 linhas)
+                </h4>
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {/* Date Field */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Data Início *</label>
-                  <Badge variant="outline" className="text-[10px] text-indigo-700 bg-indigo-50">
-                    Obrigatório
-                  </Badge>
-                </div>
-                <Select
-                  value={customMapping.dateField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('dateField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Campaign Name Field */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Campanha *</label>
-                  <Badge variant="outline" className="text-[10px] text-indigo-700 bg-indigo-50">
-                    Obrigatório
-                  </Badge>
-                </div>
-                <Select
-                  value={customMapping.campaignField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('campaignField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Estado Field */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Estado (UF)</label>
-                  <Badge variant="outline" className="text-[10px] text-emerald-700 bg-emerald-50">
-                    Angelus
-                  </Badge>
-                </div>
-                <Select
-                  value={customMapping.estadoField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('estadoField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
-                      (Nenhum)
-                    </SelectItem>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Objetivo / Tipo Campanha Field */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">
-                    {parseResult.platform === 'meta' ? 'Objetivo da Campanha' : 'Tipo de Campanha'}
-                  </label>
-                  <Badge variant="outline" className="text-[10px] text-emerald-700 bg-emerald-50">
-                    Angelus
-                  </Badge>
-                </div>
-                <Select
-                  value={
-                    parseResult.platform === 'meta'
-                      ? customMapping.objetivoField || '__NONE__'
-                      : customMapping.tipoCampanhaField || '__NONE__'
-                  }
-                  onValueChange={(val) =>
-                    handleMappingChange(
-                      parseResult.platform === 'meta' ? 'objetivoField' : 'tipoCampanhaField',
-                      val,
-                    )
-                  }
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
-                      (Nenhum)
-                    </SelectItem>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Cost Field */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Custo / Valor Gasto (R$)
-                  </label>
-                  <Badge variant="outline" className="text-[10px] text-slate-500">
-                    Métrica
-                  </Badge>
-                </div>
-                <Select
-                  value={customMapping.costField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('costField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
-                      (Nenhum)
-                    </SelectItem>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Impressions Field */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Impressões</label>
-                  <Badge variant="outline" className="text-[10px] text-slate-500">
-                    Métrica
-                  </Badge>
-                </div>
-                <Select
-                  value={customMapping.impressionsField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('impressionsField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
-                      (Nenhum)
-                    </SelectItem>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Clicks Field */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Cliques no Link</label>
-                  <Badge variant="outline" className="text-[10px] text-slate-500">
-                    Métrica
-                  </Badge>
-                </div>
-                <Select
-                  value={customMapping.clicksField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('clicksField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
-                      (Nenhum)
-                    </SelectItem>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Conversas Iniciadas / WhatsApp */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Conversas Iniciadas
-                  </label>
-                  <Badge variant="outline" className="text-[10px] text-emerald-700 bg-emerald-50">
-                    Angelus
-                  </Badge>
-                </div>
-                <Select
-                  value={customMapping.conversasIniciadasField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('conversasIniciadasField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
-                      (Nenhum)
-                    </SelectItem>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Visualizações LP */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Visualizações LP (LPV)
-                  </label>
-                  <Badge variant="outline" className="text-[10px] text-emerald-700 bg-emerald-50">
-                    Angelus
-                  </Badge>
-                </div>
-                <Select
-                  value={customMapping.visualizacoesLpField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('visualizacoesLpField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
-                      (Nenhum)
-                    </SelectItem>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Conversões / Leads */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Leads / Conversões</label>
-                  <Badge variant="outline" className="text-[10px] text-slate-500">
-                    Métrica
-                  </Badge>
-                </div>
-                <Select
-                  value={customMapping.conversionsField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('conversionsField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
-                      (Nenhum)
-                    </SelectItem>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Reach (Meta only) */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Alcance (Usuários)</label>
-                  <Badge variant="outline" className="text-[10px] text-slate-500">
-                    {parseResult.platform === 'meta' ? 'Meta' : 'Ignorado Google'}
-                  </Badge>
-                </div>
-                <Select
-                  disabled={parseResult.platform === 'google'}
-                  value={customMapping.reachField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('reachField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
-                      (Nenhum)
-                    </SelectItem>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Interações (Google only) */}
-              <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Interações</label>
-                  <Badge variant="outline" className="text-[10px] text-slate-500">
-                    Google Ads
-                  </Badge>
-                </div>
-                <Select
-                  value={customMapping.interacoesField || '__NONE__'}
-                  onValueChange={(val) => handleMappingChange('interacoesField', val)}
-                >
-                  <SelectTrigger className="bg-white text-xs h-9">
-                    <SelectValue placeholder="Selecione a coluna" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__" className="text-xs text-slate-400">
-                      (Nenhum)
-                    </SelectItem>
-                    {parseResult.rawHeaders.map((h) => (
-                      <SelectItem key={h} value={h} className="text-xs">
-                        {h}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          </div>
-
-          {/* Table Preview (First 15 Rows) */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">
-                  Prévia dos Dados Processados
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Exibindo as 15 primeiras linhas normalizadas que serão inseridas.
-                </p>
-              </div>
-              <span className="text-xs font-medium text-slate-500">
-                Mostrando {Math.min(15, parseResult.rows.length)} de {parseResult.rows.length}
+              <span className="text-[11px] text-slate-500">
+                Colunas calculadas foram descartadas para recálculo automático
               </span>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                   <tr>
-                    <th className="py-2.5 px-3">Data</th>
+                    <th className="py-2.5 px-3">Data início</th>
+                    <th className="py-2.5 px-3">Data fim</th>
                     <th className="py-2.5 px-3">Estado</th>
                     <th className="py-2.5 px-3">Campanha</th>
-                    <th className="py-2.5 px-3">Objetivo / Tipo</th>
+                    {selectedPlatform === 'meta' && (
+                      <>
+                        <th className="py-2.5 px-3">Conjunto</th>
+                        <th className="py-2.5 px-3">Anúncio</th>
+                        <th className="py-2.5 px-3">Objetivo</th>
+                      </>
+                    )}
+                    {selectedPlatform === 'google' && (
+                      <>
+                        <th className="py-2.5 px-3">Tipo Google</th>
+                        <th className="py-2.5 px-3">Observação</th>
+                      </>
+                    )}
                     <th className="py-2.5 px-3 text-right">Gasto (R$)</th>
-                    {parseResult.platform === 'meta' && (
+                    <th className="py-2.5 px-3 text-right">Impressões</th>
+                    {selectedPlatform === 'meta' && (
                       <th className="py-2.5 px-3 text-right">Alcance</th>
                     )}
-                    <th className="py-2.5 px-3 text-right">Impressões</th>
                     <th className="py-2.5 px-3 text-right">Cliques</th>
+                    <th className="py-2.5 px-3 text-right">Leads</th>
                     <th className="py-2.5 px-3 text-right">Conversas</th>
                     <th className="py-2.5 px-3 text-right">LPV</th>
-                    <th className="py-2.5 px-3 text-right">Leads</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {parseResult.rows.slice(0, 15).map((row, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 px-3 font-medium text-slate-900 whitespace-nowrap">
-                        {formatDateBR(row.date)}
+                  {parseResult.rows.slice(0, 10).map((r, i) => (
+                    <tr key={i} className="hover:bg-slate-50/60">
+                      <td className="py-2 px-3 font-mono text-[11px] whitespace-nowrap">
+                        {formatDateBR(r.date)}
                       </td>
-                      <td className="py-2.5 px-3">
-                        {row.estado ? (
-                          <Badge variant="outline" className="text-[10px] bg-slate-50 font-mono">
-                            {row.estado}
+                      <td className="py-2 px-3 font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                        {r.dateEnd ? formatDateBR(r.dateEnd) : '—'}
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        {r.estado ? (
+                          <Badge variant="outline" className="text-[10px] font-mono">
+                            {r.estado}
                           </Badge>
                         ) : (
                           '—'
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-800 max-w-xs truncate font-medium">
-                        {row.campaignName}
+                      <td className="py-2 px-3 font-medium text-slate-900 max-w-[180px] truncate">
+                        {r.campaignName}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
-                        <Badge
-                          variant="secondary"
-                          className="text-[10px] bg-indigo-50 text-indigo-700"
-                        >
-                          {row.objetivo || row.tipoCampanha || 'Padrão'}
-                        </Badge>
+
+                      {selectedPlatform === 'meta' && (
+                        <>
+                          <td className="py-2 px-3 text-slate-600 max-w-[120px] truncate">
+                            {r.conjuntoAnuncios || '—'}
+                          </td>
+                          <td className="py-2 px-3 text-slate-600 max-w-[120px] truncate">
+                            {r.anuncio || '—'}
+                          </td>
+                          <td className="py-2 px-3 whitespace-nowrap">
+                            <Badge variant="secondary" className="text-[10px]">
+                              {r.objetivo || 'Geral'}
+                            </Badge>
+                          </td>
+                        </>
+                      )}
+
+                      {selectedPlatform === 'google' && (
+                        <>
+                          <td className="py-2 px-3 whitespace-nowrap">
+                            <Badge variant="secondary" className="text-[10px]">
+                              {r.tipoCampanha || 'Pesquisa'}
+                            </Badge>
+                          </td>
+                          <td className="py-2 px-3 text-slate-500 max-w-[120px] truncate">
+                            {r.observacao || '—'}
+                          </td>
+                        </>
+                      )}
+
+                      <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
+                        {formatCurrencyBRL(r.cost)}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-semibold text-emerald-700 whitespace-nowrap">
-                        {formatCurrencyBRL(row.cost)}
+                      <td className="py-2 px-3 text-right font-mono text-slate-600">
+                        {formatNumberBR(r.impressions)}
                       </td>
-                      {parseResult.platform === 'meta' && (
-                        <td className="py-2.5 px-3 text-right text-slate-700 font-mono">
-                          {formatNumberBR(row.reach)}
+                      {selectedPlatform === 'meta' && (
+                        <td className="py-2 px-3 text-right font-mono text-slate-600">
+                          {formatNumberBR(r.reach)}
                         </td>
                       )}
-                      <td className="py-2.5 px-3 text-right text-slate-700 font-mono">
-                        {formatNumberBR(row.impressions)}
+                      <td className="py-2 px-3 text-right font-mono text-slate-600">
+                        {formatNumberBR(r.clicks)}
                       </td>
-                      <td className="py-2.5 px-3 text-right text-slate-700 font-mono">
-                        {formatNumberBR(row.clicks)}
+                      <td className="py-2 px-3 text-right font-mono text-slate-600">
+                        {formatNumberBR(r.conversions)}
                       </td>
-                      <td className="py-2.5 px-3 text-right text-emerald-700 font-mono font-medium">
-                        {row.conversasIniciadas ?? 0}
+                      <td className="py-2 px-3 text-right font-mono text-emerald-700 font-medium">
+                        {r.conversasIniciadas ? formatNumberBR(r.conversasIniciadas) : '0'}
                       </td>
-                      <td className="py-2.5 px-3 text-right text-violet-700 font-mono">
-                        {row.visualizacoesLp ?? 0}
-                      </td>
-                      <td className="py-2.5 px-3 text-right text-slate-700 font-mono font-semibold">
-                        {row.conversions}
+                      <td className="py-2 px-3 text-right font-mono text-slate-600">
+                        {r.visualizacoesLp ? formatNumberBR(r.visualizacoesLp) : '0'}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
-
-          {/* Navigation Buttons */}
-          <div className="flex items-center justify-between">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setStep(1)}
-              className="border-slate-300"
-            >
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Voltar
-            </Button>
-
-            <Button
-              type="button"
-              onClick={() => setStep(3)}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium"
-            >
-              Avançar para Confirmação
-              <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
-          </div>
+          </Card>
         </div>
       )}
 
-      {/* STEP 3: Confirm & Execute Import */}
-      {step === 3 && parseResult && (
-        <div className="space-y-6">
-          {!importResult && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm space-y-6">
-              <div className="space-y-1">
-                <h3 className="text-lg font-bold text-slate-900">Resumo da Importação</h3>
-                <p className="text-xs text-slate-500">
-                  Revise o impacto no banco de dados antes de iniciar o processamento.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
-                  <p className="text-xs text-indigo-700 font-medium">
-                    Registros de Métricas Diárias
-                  </p>
-                  <p className="text-2xl font-extrabold text-indigo-950 mt-1">
-                    {parseResult.rows.length}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Linhas agregadas por campanha, período e estado
-                  </p>
+      {/* STEP 3: EXECUTING / DONE */}
+      {step === 3 && (
+        <Card className="border-slate-200 shadow-sm">
+          <CardContent className="p-8 text-center max-w-lg mx-auto">
+            {isExecuting ? (
+              <div className="space-y-4">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 mx-auto animate-pulse">
+                  <RefreshCw className="h-8 w-8 animate-spin" />
                 </div>
-
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <p className="text-xs text-slate-700 font-medium">Campanhas Identificadas</p>
-                  <p className="text-2xl font-extrabold text-slate-900 mt-1">
-                    {parseResult.uniqueCampaigns.length}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Novas serão criadas; existentes receberão metadados e métricas
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4">
-                  <p className="text-xs text-emerald-700 font-medium">Total de Investimento</p>
-                  <p className="text-2xl font-extrabold text-emerald-950 mt-1">
-                    {formatCurrencyBRL(parseResult.totalSpend)}
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Gasto consolidado no período selecionado
-                  </p>
-                </div>
+                <h3 className="text-base font-bold text-slate-900">Processando Importação…</h3>
+                <p className="text-xs text-slate-500">{progressMsg}</p>
+                <Progress value={progressPercent} className="h-2" />
               </div>
-
-              {/* Progress bar during active import */}
-              {isImporting && (
-                <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-6">
-                  <div className="flex items-center justify-between text-xs font-semibold text-indigo-900">
-                    <span className="flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-                      {importPhaseText}
-                    </span>
-                    <span>{importProgress}%</span>
-                  </div>
-                  <Progress value={importProgress} className="h-2.5 bg-indigo-100" />
+            ) : (
+              <div className="space-y-4">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600 mx-auto">
+                  <CheckCircle2 className="h-8 w-8" />
                 </div>
-              )}
-
-              <div className="flex items-center justify-between pt-4 border-t border-slate-100">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isImporting}
-                  onClick={() => setStep(2)}
-                  className="border-slate-300"
-                >
-                  <ArrowLeft className="mr-2 h-4 w-4" />
-                  Voltar para Revisão
-                </Button>
-
-                <Button
-                  type="button"
-                  disabled={isImporting}
-                  onClick={handleStartImport}
-                  className="bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-medium shadow-md shadow-indigo-600/30"
-                >
-                  {isImporting ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Gravando no Banco de Dados…
-                    </>
-                  ) : (
-                    <>
-                      Confirmar e Iniciar Importação
-                      <ArrowRight className="ml-2 h-4 w-4" />
-                    </>
-                  )}
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Import Success or Partial Error Result */}
-          {importResult && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm space-y-6 text-center">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 ring-8 ring-emerald-50">
-                <CheckCircle2 className="h-8 w-8 stroke-[2.5]" />
-              </div>
-
-              <div className="space-y-1">
-                <h3 className="text-xl font-bold text-slate-900">
+                <h3 className="text-lg font-bold text-slate-900">
                   Importação Concluída com Sucesso!
                 </h3>
-                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  Os dados da planilha foram consolidados e o painel já está atualizado.
+                <p className="text-xs text-slate-500">
+                  Todas as métricas foram integradas e os indicadores recalculados em tempo real no
+                  Dashboard.
                 </p>
-              </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-2xl mx-auto text-left">
-                <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-                  <p className="text-[11px] text-slate-500">Métricas Inseridas</p>
-                  <p className="text-xl font-bold text-slate-900">{importResult.metricsInserted}</p>
-                </div>
-                <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-                  <p className="text-[11px] text-slate-500">Campanhas Criadas</p>
-                  <p className="text-xl font-bold text-indigo-600">
-                    {importResult.campaignsCreated}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-                  <p className="text-[11px] text-slate-500">Campanhas Atualizadas</p>
-                  <p className="text-xl font-bold text-slate-700">
-                    {importResult.campaignsExisting}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-                  <p className="text-[11px] text-slate-500">Duplicados Tratados</p>
-                  <p className="text-xl font-bold text-slate-500">{importResult.metricsSkipped}</p>
+                <div className="flex items-center justify-center gap-3 pt-4">
+                  <Button variant="outline" onClick={resetAll} className="text-xs">
+                    Importar Outro Arquivo
+                  </Button>
+                  <Button
+                    onClick={() => navigate('/')}
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
+                  >
+                    Ver no Dashboard
+                    <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                  </Button>
                 </div>
               </div>
-
-              {importResult.errors.length > 0 && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-left max-w-2xl mx-auto space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-amber-800">
-                    <AlertCircle className="h-4 w-4" />
-                    <span>Avisos durante a importação ({importResult.errors.length}):</span>
-                  </div>
-                  <ul className="text-xs text-amber-700 list-disc list-inside space-y-1 max-h-32 overflow-y-auto">
-                    {importResult.errors.map((err, i) => (
-                      <li key={i}>{err}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4">
-                <Button
-                  onClick={() => navigate('/')}
-                  className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-6"
-                >
-                  Ver Dashboard
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Button>
-
-                <Button
-                  variant="outline"
-                  onClick={resetWizard}
-                  className="w-full sm:w-auto border-slate-300"
-                >
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                  Importar Outro Arquivo
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
+            )}
+          </CardContent>
+        </Card>
       )}
     </div>
   )

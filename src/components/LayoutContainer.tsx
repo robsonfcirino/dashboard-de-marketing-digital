@@ -1,9 +1,12 @@
-import { useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
-import Layout from '@/components/Layout'
+import { useState, useEffect } from 'react'
+import { Layout } from './Layout'
+import { Outlet } from 'react-router-dom'
 
 export default function LayoutContainer() {
-  const [periodDays, setPeriodDays] = useState<7 | 30 | 90>(30)
-
-  return <Layout periodDays={periodDays} onPeriodChange={setPeriodDays} />
+  return (
+    <Layout>
+      <Outlet />
+    </Layout>
+  )
 }
+export { LayoutContainer }

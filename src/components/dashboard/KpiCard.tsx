@@ -1,163 +1,78 @@
-import { useEffect, useState } from 'react'
-import {
-  DollarSign,
-  Users,
-  MousePointerClick,
-  Target,
-  TrendingUp,
-  ArrowUpRight,
-  ArrowDownRight,
-  Minus,
-} from 'lucide-react'
+import React from 'react'
 import { Card, CardContent } from '@/components/ui/card'
-import { ResponsiveContainer, AreaChart, Area } from 'recharts'
-import { formatCurrencyBRL, formatCompactNumber, formatNumberBR } from '@/lib/excel/formatters'
+import { cn } from '@/lib/utils'
+import { LucideIcon } from 'lucide-react'
 
-import { MessageSquare, Globe } from 'lucide-react'
-
-interface KpiCardProps {
+export interface KpiCardProps {
   title: string
-  value: number
-  previousValue: number
-  type: 'currency' | 'compact' | 'number' | 'cpc'
-  icon: 'cost' | 'reach' | 'clicks' | 'cpc' | 'conversas' | 'lpv'
-  sparklineData: Array<{ val: number }>
-  color: string
+  value: string | number
+  subtitle?: string
+  icon?: LucideIcon | string
+  color?: 'indigo' | 'blue' | 'cyan' | 'amber' | 'purple' | 'emerald' | 'teal' | 'rose'
+  trend?: {
+    value: number
+    isPositive: boolean
+    label?: string
+  }
 }
 
 export function KpiCard({
   title,
   value,
-  previousValue,
-  type,
-  icon,
-  sparklineData,
-  color,
+  subtitle,
+  icon: Icon,
+  color = 'indigo',
+  trend,
 }: KpiCardProps) {
-  // Animated count-up simulation
-  const [displayValue, setDisplayValue] = useState(0)
-
-  useEffect(() => {
-    let start = 0
-    const duration = 600
-    const steps = 30
-    const increment = value / steps
-    const stepTime = duration / steps
-
-    const timer = setInterval(() => {
-      start += increment
-      if (start >= value) {
-        setDisplayValue(value)
-        clearInterval(timer)
-      } else {
-        setDisplayValue(start)
-      }
-    }, stepTime)
-
-    return () => clearInterval(timer)
-  }, [value])
-
-  // Calculate percentage delta
-  let deltaPercent: number | null = null
-  if (previousValue > 0) {
-    deltaPercent = ((value - previousValue) / previousValue) * 100
-  }
-
-  // Value formatting
-  const formattedValue = () => {
-    if (type === 'currency') return formatCurrencyBRL(displayValue)
-    if (type === 'compact') return formatCompactNumber(Math.round(displayValue))
-    if (type === 'cpc') return formatCurrencyBRL(displayValue)
-    return formatNumberBR(Math.round(displayValue))
-  }
-
-  const renderIcon = () => {
-    switch (icon) {
-      case 'cost':
-        return <DollarSign className="h-5 w-5 text-indigo-600" />
-      case 'reach':
-        return <Users className="h-5 w-5 text-blue-600" />
-      case 'clicks':
-        return <MousePointerClick className="h-5 w-5 text-amber-600" />
-      case 'cpc':
-        return <Target className="h-5 w-5 text-emerald-600" />
-      case 'conversas':
-        return <MessageSquare className="h-5 w-5 text-emerald-600" />
-      case 'lpv':
-        return <Globe className="h-5 w-5 text-violet-600" />
-    }
+  const colorMap = {
+    indigo: 'bg-indigo-50 text-indigo-600 border-indigo-100',
+    blue: 'bg-blue-50 text-blue-600 border-blue-100',
+    cyan: 'bg-cyan-50 text-cyan-600 border-cyan-100',
+    amber: 'bg-amber-50 text-amber-600 border-amber-100',
+    purple: 'bg-purple-50 text-purple-600 border-purple-100',
+    emerald: 'bg-emerald-50 text-emerald-600 border-emerald-100',
+    teal: 'bg-teal-50 text-teal-600 border-teal-100',
+    rose: 'bg-rose-50 text-rose-600 border-rose-100',
   }
 
   return (
-    <Card className="bg-white border-slate-200/80 shadow-sm hover:shadow-md transition-shadow">
-      <CardContent className="p-5">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+    <Card className="border-slate-200 shadow-sm hover:border-slate-300 hover:shadow-md transition-all">
+      <CardContent className="p-4">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider truncate">
             {title}
-          </span>
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-50 border border-slate-100">
-            {renderIcon()}
-          </div>
+          </p>
+          {Icon && typeof Icon !== 'string' && (
+            <div
+              className={cn(
+                'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border',
+                colorMap[color] || colorMap.indigo,
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" />
+            </div>
+          )}
         </div>
 
-        <div className="mt-3 flex items-baseline justify-between gap-2">
-          <div className="text-2xl font-bold tracking-tight text-slate-900 font-mono">
-            {formattedValue()}
-          </div>
-
-          {/* Delta Chip */}
-          <div>
-            {deltaPercent !== null ? (
-              <span
-                className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-semibold font-mono ${
-                  deltaPercent > 0
-                    ? icon === 'cpc'
-                      ? 'bg-rose-50 text-rose-600 border border-rose-200'
-                      : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                    : deltaPercent < 0
-                      ? icon === 'cpc'
-                        ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                        : 'bg-rose-50 text-rose-600 border border-rose-200'
-                      : 'bg-slate-50 text-slate-500 border border-slate-200'
-                }`}
-              >
-                {deltaPercent > 0 ? (
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                ) : deltaPercent < 0 ? (
-                  <ArrowDownRight className="h-3.5 w-3.5" />
-                ) : (
-                  <Minus className="h-3.5 w-3.5" />
-                )}
-                {Math.abs(deltaPercent).toFixed(1)}%
-              </span>
-            ) : (
-              <span className="text-xs text-slate-400 font-mono">—</span>
-            )}
-          </div>
+        <div className="mt-2 flex items-baseline justify-between gap-2">
+          <h3 className="text-xl font-extrabold tracking-tight text-slate-900 truncate">{value}</h3>
+          {trend && (
+            <span
+              className={cn(
+                'text-[10px] font-bold px-1.5 py-0.5 rounded-full',
+                trend.isPositive ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700',
+              )}
+            >
+              {trend.isPositive ? '+' : ''}
+              {trend.value}%
+            </span>
+          )}
         </div>
 
-        {/* Mini Sparkline */}
-        <div className="mt-4 h-9 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={sparklineData}>
-              <defs>
-                <linearGradient id={`spark-${icon}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={color} stopOpacity={0.4} />
-                  <stop offset="100%" stopColor={color} stopOpacity={0.0} />
-                </linearGradient>
-              </defs>
-              <Area
-                type="monotone"
-                dataKey="val"
-                stroke={color}
-                strokeWidth={2}
-                fill={`url(#spark-${icon})`}
-                isAnimationActive={false}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
+        {subtitle && <p className="mt-1 text-[11px] text-slate-500 truncate">{subtitle}</p>}
       </CardContent>
     </Card>
   )
 }
+
+export default KpiCard

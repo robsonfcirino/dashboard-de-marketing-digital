@@ -1,26 +1,25 @@
-import { useState, type ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
-import { Loader2 } from 'lucide-react'
+import { Navigate, Outlet } from 'react-router-dom'
 
-export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading } = useAuth()
-  const location = useLocation()
+export function ProtectedRoute() {
+  const { user, isLoading } = useAuth()
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0B1220]">
-        <div className="flex flex-col items-center gap-3 text-slate-300">
-          <Loader2 className="h-8 w-8 animate-spin text-indigo-400" />
-          <p className="text-sm">Carregando Pulso Digital…</p>
+      <div className="flex min-h-screen items-center justify-center bg-slate-900 text-white">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent" />
+          <p className="text-xs text-slate-400">Carregando sessão…</p>
         </div>
       </div>
     )
   }
 
-  if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />
+  if (!user) {
+    return <Navigate to="/login" replace />
   }
 
-  return <>{children}</>
+  return <Outlet />
 }
+
+export default ProtectedRoute

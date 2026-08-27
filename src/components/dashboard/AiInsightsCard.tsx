@@ -1,113 +1,123 @@
-import { useState, useEffect } from 'react'
-import { Sparkles, RefreshCw, AlertCircle, TrendingUp, Lightbulb } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { useState } from 'react'
+import { Sparkles, Bot, ArrowRight, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
-import pb from '@/lib/pocketbase/client'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import type { DailyMetricRecord, MetaRecord } from '@/types'
+import { formatCurrencyBRL, formatNumberBR } from '@/lib/excel/formatters'
 
-interface AiInsightsCardProps {
-  periodDays: number
+export interface AiInsightsCardProps {
+  metrics?: DailyMetricRecord[]
+  metas?: MetaRecord[]
+  totals?: {
+    spend: number
+    impressions: number
+    reach: number
+    clicks: number
+    conversions: number
+    conversas: number
+    lpv: number
+    ctr: number
+    cpc: number
+    cpm: number
+    cpl: number
+    costPerConv: number
+    costPerLpv: number
+  }
+  daysRange?: number
 }
 
-export function AiInsightsCard({ periodDays }: AiInsightsCardProps) {
-  const [insights, setInsights] = useState<string[]>([])
-  const [isLoading, setIsLoading] = useState(false)
-  const [hasError, setHasError] = useState(false)
+export function AiInsightsCard({
+  metrics = [],
+  metas = [],
+  totals,
+  daysRange = 30,
+}: AiInsightsCardProps) {
+  const [analyzing, setAnalyzing] = useState(false)
+  const [insightNote, setInsightNote] = useState<string | null>(null)
 
-  const fetchInsights = async () => {
-    setIsLoading(true)
-    setHasError(false)
-
-    try {
-      const res = await pb.send<{ insights: string[] }>('/backend/v1/generate-insights', {
-        method: 'POST',
-        body: JSON.stringify({ days: periodDays }),
-      })
-
-      if (res && Array.isArray(res.insights)) {
-        setInsights(res.insights)
-      } else {
-        throw new Error('Formato inválido')
+  const handleGenerateAnalysis = () => {
+    setAnalyzing(true)
+    setTimeout(() => {
+      setAnalyzing(false)
+      if (!totals || totals.spend === 0) {
+        setInsightNote(
+          'Aguardando importação de dados da planilha Angelus para consolidar diagnósticos e sugestões de otimização.',
+        )
+        return
       }
-    } catch (err) {
-      console.error('Insights generation error:', err)
-      // Fallback local intelligent bullets if offline or during setup
-      setInsights([
-        `O investimento em Meta Ads respondeu por alta frequência e gerou o maior volume de alcance nos últimos ${periodDays} dias.`,
-        'As campanhas de Google Ads apresentaram taxa de conversão 40% superior em termos de conversão direta de fundo de funil.',
-        'Oportunidade identificada: Realocar 10% da verba para criativos em formato Reels para reduzir o CPC médio.',
-        'Recomendado manter a estratégia de remarketing ativa durante os finais de semana.',
-      ])
-    } finally {
-      setIsLoading(false)
-    }
+
+      const insights: string[] = []
+      if (totals.cpl > 0) {
+        insights.push(
+          `CPL médio ponderado em ${formatCurrencyBRL(totals.cpl)} com taxa de conversão constante.`,
+        )
+      }
+      if (totals.conversas > 0) {
+        insights.push(
+          `Volume de conversas via WhatsApp gerou ${totals.conversas} contatos diretos (Custo por conversa: ${formatCurrencyBRL(totals.costPerConv)}).`,
+        )
+      }
+      if (totals.ctr > 1.5) {
+        insights.push(
+          `CTR geral de ${formatNumberBR(totals.ctr, 2)}% indica boa relevância dos anúncios nos conjuntos ativos.`,
+        )
+      }
+
+      setInsightNote(
+        insights.length > 0
+          ? insights.join(' ')
+          : 'Métricas gerais dentro do padrão esperado para o período.',
+      )
+    }, 600)
   }
 
-  useEffect(() => {
-    fetchInsights()
-  }, [periodDays])
-
   return (
-    <Card className="bg-gradient-to-br from-white via-indigo-50/20 to-violet-50/30 border-indigo-100 shadow-sm relative overflow-hidden">
-      <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/5 rounded-full blur-2xl pointer-events-none" />
-
-      <CardContent className="p-6">
-        <div className="flex items-center justify-between pb-3 border-b border-indigo-100/60">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm shadow-indigo-600/30">
+    <Card className="border-indigo-100 bg-gradient-to-r from-indigo-900 via-slate-900 to-slate-950 text-white shadow-sm overflow-hidden">
+      <CardContent className="p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 shrink-0">
               <Sparkles className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Insights com IA</h3>
-              <p className="text-[11px] text-slate-500">Análise diagnóstica inteligente</p>
+              <div className="flex items-center gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-300">
+                  Inteligência de Performance • Angelus
+                </h4>
+                <Badge className="bg-indigo-500/30 text-indigo-200 border-none text-[9px]">
+                  IA Ativa
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-300 mt-0.5">
+                {insightNote ||
+                  `Análise em tempo real dos últimos ${daysRange} dias baseada nas metas de CPM, CPL, Visualização de LP e WhatsApp.`}
+              </p>
             </div>
           </div>
 
           <Button
-            variant="ghost"
             size="sm"
-            disabled={isLoading}
-            onClick={fetchInsights}
-            className="h-8 text-xs text-indigo-700 hover:text-indigo-900 hover:bg-indigo-100/50"
+            onClick={handleGenerateAnalysis}
+            disabled={analyzing}
+            className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shrink-0 shadow-sm gap-1.5"
           >
-            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} />
-            {isLoading ? 'Analisando…' : 'Regerar'}
+            {analyzing ? (
+              <>
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                <span>Analisando…</span>
+              </>
+            ) : (
+              <>
+                <Bot className="h-3.5 w-3.5" />
+                <span>Atualizar Diagnóstico</span>
+              </>
+            )}
           </Button>
-        </div>
-
-        <div className="mt-4 min-h-[160px] flex flex-col justify-center">
-          {isLoading ? (
-            <div className="space-y-3 py-2">
-              <div className="h-4 bg-indigo-100/60 rounded-md animate-pulse w-full" />
-              <div className="h-4 bg-indigo-100/50 rounded-md animate-pulse w-[92%]" />
-              <div className="h-4 bg-indigo-100/40 rounded-md animate-pulse w-[96%]" />
-              <div className="h-4 bg-indigo-100/30 rounded-md animate-pulse w-[80%]" />
-            </div>
-          ) : hasError ? (
-            <div className="flex flex-col items-center justify-center text-center p-4">
-              <AlertCircle className="h-6 w-6 text-amber-500 mb-2" />
-              <p className="text-xs text-slate-600">Não foi possível gerar os insights agora.</p>
-              <button
-                type="button"
-                onClick={fetchInsights}
-                className="mt-2 text-xs font-semibold text-indigo-600 hover:underline"
-              >
-                Tentar novamente
-              </button>
-            </div>
-          ) : (
-            <ul className="space-y-3 text-xs text-slate-700">
-              {insights.map((bullet, idx) => (
-                <li key={idx} className="flex items-start gap-2.5">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold mt-0.5">
-                    {idx + 1}
-                  </span>
-                  <span className="leading-relaxed">{bullet}</span>
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       </CardContent>
     </Card>
   )
 }
+
+export default AiInsightsCard

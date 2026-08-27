@@ -1,18 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import {
-  Target,
-  Plus,
-  Pencil,
-  Trash2,
-  Check,
-  X,
-  Upload,
-  Sparkles,
-  Info,
-  AlertCircle,
-  HelpCircle,
-} from 'lucide-react'
+import { Target, Plus, Pencil, Trash2, TrendingUp, AlertCircle, HelpCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -39,26 +26,24 @@ import { formatCurrencyBRL } from '@/lib/excel/formatters'
 import { useRealtime } from '@/hooks/use-realtime'
 
 export default function Metas() {
-  const navigate = useNavigate()
   const [metas, setMetas] = useState<MetaRecord[]>([])
   const [isLoading, setIsLoading] = useState(true)
-  const [selectedPlatform, setSelectedPlatform] = useState<'all' | 'meta' | 'google'>('all')
+  const [selectedPlatform, setSelectedPlatform] = useState<PlatformType | 'all'>('all')
 
-  // Create / Edit modal state
+  // Modal create/edit
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingMeta, setEditingMeta] = useState<MetaRecord | null>(null)
+  const [metaToDelete, setMetaToDelete] = useState<MetaRecord | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
+
   const [formData, setFormData] = useState({
     plataforma: 'meta' as PlatformType,
     objetivo_tipo: '',
-    metrica_principal: 'CPL',
+    metrica_principal: '',
     meta_valor: '',
     unidade: 'R$',
     observacao: '',
   })
-  const [isSaving, setIsSaving] = useState(false)
-
-  // Delete modal state
-  const [metaToDelete, setMetaToDelete] = useState<MetaRecord | null>(null)
 
   const loadMetas = async () => {
     try {
@@ -66,7 +51,7 @@ export default function Metas() {
       setMetas(data)
     } catch (err) {
       console.error('Erro ao carregar metas:', err)
-      toast.error('Não foi possível carregar a tabela de metas.')
+      toast.error('Erro ao carregar lista de metas.')
     } finally {
       setIsLoading(false)
     }
@@ -82,63 +67,58 @@ export default function Metas() {
     setEditingMeta(null)
     setFormData({
       plataforma: 'meta',
-      objetivo_tipo: '',
+      objetivo_tipo: 'Cadastro',
       metrica_principal: 'CPL',
-      meta_valor: '',
+      meta_valor: '20',
       unidade: 'R$',
-      observacao: '',
+      observacao: 'Meta de referência Angelus',
     })
     setIsModalOpen(true)
   }
 
-  const openEditModal = (meta: MetaRecord) => {
-    setEditingMeta(meta)
+  const openEditModal = (item: MetaRecord) => {
+    setEditingMeta(item)
     setFormData({
-      plataforma: meta.plataforma,
-      objetivo_tipo: meta.objetivo_tipo,
-      metrica_principal: meta.metrica_principal,
-      meta_valor: String(meta.meta_valor),
-      unidade: meta.unidade,
-      observacao: meta.observacao || '',
+      plataforma: item.plataforma,
+      objetivo_tipo: item.objetivo_tipo,
+      metrica_principal: item.metrica_principal,
+      meta_valor: String(item.meta_valor),
+      unidade: item.unidade || 'R$',
+      observacao: item.observacao || '',
     })
     setIsModalOpen(true)
   }
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!formData.objetivo_tipo.trim()) {
-      toast.error('Informe o objetivo ou tipo de campanha.')
+    if (!formData.objetivo_tipo.trim() || !formData.metrica_principal.trim()) {
+      toast.error('Preencha os campos obrigatórios.')
       return
     }
 
     const valorNum = parseFloat(formData.meta_valor.replace(',', '.'))
     if (isNaN(valorNum) || valorNum <= 0) {
-      toast.error('Informe um valor de meta válido maior que zero.')
+      toast.error('Informe um valor de meta válido.')
       return
     }
 
     setIsSaving(true)
     try {
+      const payload = {
+        plataforma: formData.plataforma,
+        objetivo_tipo: formData.objetivo_tipo.trim(),
+        metrica_principal: formData.metrica_principal.trim(),
+        meta_valor: valorNum,
+        unidade: formData.unidade.trim() || 'R$',
+        observacao: formData.observacao.trim(),
+      }
+
       if (editingMeta) {
-        await metasService.update(editingMeta.id, {
-          plataforma: formData.plataforma,
-          objetivo_tipo: formData.objetivo_tipo.trim(),
-          metrica_principal: formData.metrica_principal.trim(),
-          meta_valor: valorNum,
-          unidade: formData.unidade,
-          observacao: formData.observacao.trim(),
-        })
+        await metasService.update(editingMeta.id, payload)
         toast.success('Meta atualizada com sucesso!')
       } else {
-        await metasService.create({
-          plataforma: formData.plataforma,
-          objetivo_tipo: formData.objetivo_tipo.trim(),
-          metrica_principal: formData.metrica_principal.trim(),
-          meta_valor: valorNum,
-          unidade: formData.unidade,
-          observacao: formData.observacao.trim(),
-        })
-        toast.success('Meta cadastrada com sucesso!')
+        await metasService.create(payload)
+        toast.success('Nova meta cadastrada com sucesso!')
       }
       setIsModalOpen(false)
       loadMetas()
@@ -154,7 +134,7 @@ export default function Metas() {
     if (!metaToDelete) return
     try {
       await metasService.delete(metaToDelete.id)
-      toast.success('Meta excluída com sucesso.')
+      toast.success('Meta removida com sucesso.')
       setMetaToDelete(null)
       loadMetas()
     } catch (err: unknown) {
@@ -170,10 +150,10 @@ export default function Metas() {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Top Banner Info */}
+      {/* Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-start sm:items-center gap-3.5">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-600/30">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white shadow-md shadow-indigo-600/30">
             <Target className="h-6 w-6" />
           </div>
           <div>
@@ -181,24 +161,22 @@ export default function Metas() {
               Metas por Objetivo e Tipo de Campanha
             </h2>
             <p className="text-xs text-slate-500">
-              Defina as referências de custo (CPM, CPL, Custo por Conversa/Conversão) alinhadas ao
-              modelo Angelus.
+              Configuração de alvos baseada na aba <strong>METAS_OBJETIVOS</strong> da planilha
+              Angelus.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <Button
-            onClick={openCreateModal}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm"
-          >
-            <Plus className="mr-1.5 h-4 w-4" />
-            Nova Meta
-          </Button>
-        </div>
+        <Button
+          onClick={openCreateModal}
+          className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm"
+        >
+          <Plus className="mr-1.5 h-4 w-4" />
+          Nova Meta
+        </Button>
       </div>
 
-      {/* Filter and Count Bar */}
+      {/* Filter Tabs */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">
           <button
@@ -215,25 +193,23 @@ export default function Metas() {
           <button
             type="button"
             onClick={() => setSelectedPlatform('meta')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
               selectedPlatform === 'meta'
                 ? 'bg-blue-600 text-white shadow-sm font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <span className="h-2 w-2 rounded-full bg-blue-300" />
             Meta Ads ({metas.filter((m) => m.plataforma === 'meta').length})
           </button>
           <button
             type="button"
             onClick={() => setSelectedPlatform('google')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
               selectedPlatform === 'google'
-                ? 'bg-amber-500 text-white shadow-sm font-semibold'
+                ? 'bg-amber-600 text-white shadow-sm font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <span className="h-2 w-2 rounded-full bg-amber-200" />
             Google Ads ({metas.filter((m) => m.plataforma === 'google').length})
           </button>
         </div>
@@ -243,132 +219,86 @@ export default function Metas() {
         </p>
       </div>
 
-      {/* Metas Table */}
-      {!isLoading && metas.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white p-12 text-center shadow-sm">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 mb-4">
-            <Target className="h-8 w-8" />
-          </div>
-          <h3 className="text-lg font-bold text-slate-900">Nenhuma meta cadastrada</h3>
-          <p className="text-xs text-slate-500 max-w-md mt-1 mb-6">
-            Você pode importar a planilha de referência da Angelus que contém a aba METAS_OBJETIVOS
-            ou criar manualmente.
-          </p>
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            <Button
-              onClick={openCreateModal}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm"
-            >
-              <Plus className="mr-2 h-4 w-4" />
-              Adicionar primeira meta
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => navigate('/importar')}
-              className="border-slate-300"
-            >
-              <Upload className="mr-2 h-4 w-4" />
-              Importar metas da planilha
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="py-3.5 px-4">Plataforma</th>
-                  <th className="py-3.5 px-4">Objetivo / Tipo de Campanha</th>
-                  <th className="py-3.5 px-4">Métrica Principal</th>
-                  <th className="py-3.5 px-4 text-right">Meta de Referência</th>
-                  <th className="py-3.5 px-4">Observações</th>
-                  <th className="py-3.5 px-4 text-center">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredMetas.map((meta) => (
-                  <tr key={meta.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <Badge
-                        className={`text-[10px] ${
-                          meta.plataforma === 'meta'
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {meta.plataforma === 'meta' ? 'Meta Ads' : 'Google Ads'}
-                      </Badge>
-                    </td>
+      {/* Grid of Targets */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {filteredMetas.map((item) => (
+          <Card
+            key={item.id}
+            className="border-slate-200 shadow-sm hover:border-slate-300 hover:shadow-md transition-all overflow-hidden flex flex-col justify-between"
+          >
+            <CardContent className="p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <Badge
+                  className={`text-[10px] font-bold px-2 py-0.5 ${
+                    item.plataforma === 'meta'
+                      ? 'bg-blue-100 text-blue-700 border-blue-200'
+                      : 'bg-amber-100 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {item.plataforma === 'meta' ? 'Meta Ads' : 'Google Ads'}
+                </Badge>
 
-                    <td className="py-3.5 px-4 font-semibold text-slate-900">
-                      {meta.objetivo_tipo}
-                    </td>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => openEditModal(item)}
+                    className="h-7 w-7 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setMetaToDelete(item)}
+                    className="h-7 w-7 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
 
-                    <td className="py-3.5 px-4 text-slate-700">
-                      <Badge
-                        variant="secondary"
-                        className="bg-slate-100 text-slate-700 text-[10px]"
-                      >
-                        {meta.metrica_principal}
-                      </Badge>
-                    </td>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">{item.objetivo_tipo}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Métrica avaliada:{' '}
+                  <strong className="text-slate-700">{item.metrica_principal}</strong>
+                </p>
+              </div>
 
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-emerald-700 text-sm whitespace-nowrap">
-                      {meta.unidade === 'R$'
-                        ? formatCurrencyBRL(meta.meta_valor)
-                        : `${meta.meta_valor} ${meta.unidade}`}
-                    </td>
+              <div className="rounded-xl bg-slate-50 p-3.5 border border-slate-100 flex items-baseline justify-between">
+                <span className="text-xs font-semibold text-slate-500">Meta Inicial</span>
+                <span className="text-xl font-extrabold text-slate-900 tracking-tight">
+                  {item.unidade === 'R$'
+                    ? formatCurrencyBRL(item.meta_valor)
+                    : `${item.meta_valor}${item.unidade}`}
+                </span>
+              </div>
 
-                    <td className="py-3.5 px-4 text-slate-500 max-w-sm">
-                      {meta.observacao || '—'}
-                    </td>
+              {item.observacao && (
+                <p className="text-[11px] text-slate-500 italic border-t border-slate-100 pt-2.5">
+                  "{item.observacao}"
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        ))}
+      </div>
 
-                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                      <div className="flex items-center justify-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => openEditModal(meta)}
-                          className="h-8 w-8 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setMetaToDelete(meta)}
-                          className="h-8 w-8 text-slate-500 hover:text-rose-600 hover:bg-rose-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Create / Edit Dialog */}
+      {/* Modal Dialog */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
         <DialogContent className="sm:max-w-[480px]">
           <form onSubmit={handleSave}>
             <DialogHeader>
-              <DialogTitle>
-                {editingMeta ? 'Editar Meta de Performance' : 'Nova Meta de Performance'}
-              </DialogTitle>
+              <DialogTitle>{editingMeta ? 'Editar Meta' : 'Nova Meta de Performance'}</DialogTitle>
               <DialogDescription className="text-xs text-slate-500">
-                Alinhe os valores de referência conforme a planilha de performance Angelus.
+                Campos correspondentes à aba METAS_OBJETIVOS do modelo Angelus.
               </DialogDescription>
             </DialogHeader>
 
-            <div className="space-y-4 py-4">
-              {/* Platform */}
+            <div className="space-y-4 py-4 text-xs">
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700">Plataforma</label>
+                <label className="font-semibold text-slate-700">Plataforma</label>
                 <Select
                   value={formData.plataforma}
                   onValueChange={(val: PlatformType) =>
@@ -380,77 +310,48 @@ export default function Metas() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="meta" className="text-xs">
-                      Meta Ads (Facebook / Instagram)
+                      Meta Ads (Objetivos de mídia)
                     </SelectItem>
                     <SelectItem value="google" className="text-xs">
-                      Google Ads (Search / Display / PMax)
+                      Google Ads (Tipos de campanha)
                     </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
-              {/* Objetivo / Tipo */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700">
-                  {formData.plataforma === 'meta'
-                    ? 'Objetivo da Campanha'
-                    : 'Tipo de Campanha Google Ads'}
+                <label className="font-semibold text-slate-700">
+                  Objetivo / Tipo de Campanha *
                 </label>
                 <Input
                   required
-                  placeholder={
-                    formData.plataforma === 'meta'
-                      ? 'Ex: Alcance, Tráfego para LP, Cadastro, WhatsApp'
-                      : 'Ex: Pesquisa, Display, Performance Max'
-                  }
+                  placeholder="Ex: Alcance, Cadastro, WhatsApp, Pesquisa, Performance Max"
                   value={formData.objetivo_tipo}
                   onChange={(e) => setFormData({ ...formData, objetivo_tipo: e.target.value })}
                   className="h-9 text-xs"
                 />
               </div>
 
-              {/* Métrica Principal & Valor */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700">Métrica Principal</label>
-                  <Select
-                    value={formData.metrica_principal}
-                    onValueChange={(val) => setFormData({ ...formData, metrica_principal: val })}
-                  >
-                    <SelectTrigger className="h-9 text-xs">
-                      <SelectValue placeholder="Métrica" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="CPM" className="text-xs">
-                        CPM (Custo por Mil)
-                      </SelectItem>
-                      <SelectItem value="CPL" className="text-xs">
-                        CPL (Custo por Lead)
-                      </SelectItem>
-                      <SelectItem value="Custo por conversa" className="text-xs">
-                        Custo por conversa (WhatsApp)
-                      </SelectItem>
-                      <SelectItem value="Custo por visualização LP" className="text-xs">
-                        Custo por visualização LP
-                      </SelectItem>
-                      <SelectItem value="Custo por conversão" className="text-xs">
-                        Custo por conversão (Google)
-                      </SelectItem>
-                      <SelectItem value="CPC médio" className="text-xs">
-                        CPC médio
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700">Meta Valor (R$)</label>
+                  <label className="font-semibold text-slate-700">Métrica Principal *</label>
                   <Input
+                    required
+                    placeholder="Ex: CPM, CPL, Custo por conversa"
+                    value={formData.metrica_principal}
+                    onChange={(e) =>
+                      setFormData({ ...formData, metrica_principal: e.target.value })
+                    }
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="font-semibold text-slate-700">Meta Inicial (Valor) *</label>
+                  <Input
+                    required
                     type="number"
                     step="0.01"
-                    min="0"
-                    required
-                    placeholder="Ex: 35.00"
+                    placeholder="Ex: 35 ou 20"
                     value={formData.meta_valor}
                     onChange={(e) => setFormData({ ...formData, meta_valor: e.target.value })}
                     className="h-9 text-xs font-mono"
@@ -458,13 +359,20 @@ export default function Metas() {
                 </div>
               </div>
 
-              {/* Observações */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-700">
-                  Observações / Contexto
-                </label>
+                <label className="font-semibold text-slate-700">Unidade</label>
                 <Input
-                  placeholder="Ex: Distribuição, chegada efetiva à landing page, etc."
+                  placeholder="R$, %, etc."
+                  value={formData.unidade}
+                  onChange={(e) => setFormData({ ...formData, unidade: e.target.value })}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-semibold text-slate-700">Observação</label>
+                <Input
+                  placeholder="Ex: Chegada efetiva à LP, Distribuição, etc."
                   value={formData.observacao}
                   onChange={(e) => setFormData({ ...formData, observacao: e.target.value })}
                   className="h-9 text-xs"
@@ -486,14 +394,14 @@ export default function Metas() {
                 disabled={isSaving}
                 className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium"
               >
-                {isSaving ? 'Salvando…' : editingMeta ? 'Atualizar Meta' : 'Criar Meta'}
+                {isSaving ? 'Salvando…' : editingMeta ? 'Atualizar' : 'Salvar Meta'}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
+      {/* Delete Confirmation */}
       <Dialog open={!!metaToDelete} onOpenChange={(open) => !open && setMetaToDelete(null)}>
         <DialogContent className="sm:max-w-[400px]">
           <DialogHeader>
@@ -503,11 +411,7 @@ export default function Metas() {
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-600">
               Tem certeza de que deseja remover a meta para{' '}
-              <strong>
-                {metaToDelete?.plataforma === 'meta' ? 'Meta Ads' : 'Google Ads'} —{' '}
-                {metaToDelete?.objetivo_tipo}
-              </strong>
-              ?
+              <strong>"{metaToDelete?.objetivo_tipo}"</strong>?
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4">
@@ -525,7 +429,7 @@ export default function Metas() {
               onClick={handleDelete}
               className="text-xs font-medium"
             >
-              Sim, Excluir Meta
+              Excluir
             </Button>
           </DialogFooter>
         </DialogContent>
