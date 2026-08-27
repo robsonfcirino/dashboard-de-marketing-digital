@@ -391,11 +391,11 @@ export default function Importar() {
                     {selectedPlatform === 'meta' ? 'Meta Ads' : 'Google Ads'}
                   </Badge>
                   {parseResult.isAngelusModel && (
-                    <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] flex items-center gap-1">
-                      <ShieldCheck className="h-3 w-3" />
-                      Modelo Angelus
+                    <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs py-1 px-2.5 flex items-center gap-1.5 shadow-sm font-semibold">
+                      <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+                      Modelo Angelus detectado
                     </Badge>
-                  )}
+                  )}{' '}
                 </div>
               </CardContent>
             </Card>
@@ -496,12 +496,12 @@ export default function Importar() {
                       <>
                         <th className="py-2.5 px-3">Conjunto</th>
                         <th className="py-2.5 px-3">Anúncio</th>
-                        <th className="py-2.5 px-3">Objetivo</th>
+                        <th className="py-2.5 px-3">Objetivo da campanha</th>
                       </>
                     )}
                     {selectedPlatform === 'google' && (
                       <>
-                        <th className="py-2.5 px-3">Tipo Google</th>
+                        <th className="py-2.5 px-3">Tipo de campanha Google Ads</th>
                         <th className="py-2.5 px-3">Observação</th>
                       </>
                     )}
@@ -512,8 +512,8 @@ export default function Importar() {
                     )}
                     <th className="py-2.5 px-3 text-right">Cliques</th>
                     <th className="py-2.5 px-3 text-right">Leads</th>
-                    <th className="py-2.5 px-3 text-right">Conversas</th>
-                    <th className="py-2.5 px-3 text-right">LPV</th>
+                    <th className="py-2.5 px-3 text-right">Conversas iniciadas</th>
+                    <th className="py-2.5 px-3 text-right">Visualizações da página de destino</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
